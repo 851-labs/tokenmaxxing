@@ -2,14 +2,30 @@
 import { QueryClient } from "@tanstack/react-query";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { LOGIN_REDIRECT_CACHE_CONTROL } from "../lib/login-redirect";
 import { queryKeys } from "../lib/queries";
 import { INDEXABLE_ROBOTS, NOINDEX_ROBOTS } from "../lib/seo";
-import { loadProfile, ProfileGithubLink, profileHead, ProfileShareButton } from "./$user/route";
+import { DEFAULT_USAGE_RANGE } from "../lib/usage-ranges";
+import {
+  loadProfile,
+  ProfileGithubLink,
+  profileHead,
+  ProfileShareMenu,
+  sharedProfileUrl,
+} from "./$user/route";
 
 /**
  * The profile loader over the real derived API client, with the network
@@ -282,43 +298,127 @@ describe("profile GitHub link", () => {
   });
 });
 
-describe("profile share button", () => {
-  it("copies the link and confirms it in the name, the label and the icon", async () => {
+describe("profile share menu", () => {
+  const writeText = vi.fn(async (_text: string) => {});
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  let container: HTMLElement;
+  let root: Root;
+
+  beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const writeText = vi.fn(async (_text: string) => {});
-    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    writeText.mockClear();
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    const container = document.createElement("div");
+    container = document.createElement("div");
     document.body.append(container);
-    const root = createRoot(container);
+    root = createRoot(container);
+  });
 
-    try {
-      const url = "https://tokenmaxxing.sh/bob-2";
-      await act(async () => root.render(createElement(ProfileShareButton, { url })));
-      const button = container.querySelector("button");
-
-      // The label stays in the DOM: narrow screens hide it visually, so the
-      // name and the text are there for every width.
-      expect(button?.getAttribute("aria-label")).toBe("Share profile");
-      expect(button?.textContent).toBe("Share");
-      expect(button?.querySelectorAll("svg")).toHaveLength(1);
-
-      await act(async () => button?.click());
-
-      expect(writeText).toHaveBeenCalledWith(url);
-      expect(button?.getAttribute("aria-label")).toBe("Profile link copied");
-      expect(button?.textContent).toBe("Copied");
-      // The check that stands in for the label on narrow screens, beside the
-      // link icon that wide screens keep.
-      expect(button?.querySelectorAll("svg")).toHaveLength(2);
-    } finally {
-      act(() => root.unmount());
-      container.remove();
-      if (clipboard === undefined) {
-        Reflect.deleteProperty(navigator, "clipboard");
-      } else {
-        Object.defineProperty(navigator, "clipboard", clipboard);
-      }
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    if (clipboard === undefined) {
+      Reflect.deleteProperty(navigator, "clipboard");
+    } else {
+      Object.defineProperty(navigator, "clipboard", clipboard);
     }
+  });
+
+  async function render(props: { ownProfile?: boolean; url?: string } = {}) {
+    await act(async () =>
+      root.render(
+        createElement(ProfileShareMenu, {
+          login: "bob-2",
+          ownProfile: props.ownProfile ?? false,
+          url: props.url ?? "https://tokenmaxxing.sh/bob-2",
+        }),
+      ),
+    );
+    const trigger = container.querySelector("button");
+    if (trigger === null) {
+      throw new Error("No share button");
+    }
+    return trigger;
+  }
+
+  /** Opens the menu and picks the item with this label. */
+  async function pick(trigger: HTMLButtonElement, label: string) {
+    await act(async () => trigger.click());
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent)).toEqual(["Copy link", "Embed"]);
+    await act(async () => items.find((item) => item.textContent === label)?.click());
+  }
+
+  it("is one button that opens a menu, and copies nothing by itself", async () => {
+    const trigger = await render();
+
+    // The label stays in the DOM: narrow screens hide it visually, so the
+    // name and the text are there for every width.
+    expect(trigger.getAttribute("aria-label")).toBe("Share profile");
+    expect(trigger.textContent).toBe("Share");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.querySelectorAll("svg")).toHaveLength(1);
+    expect(document.querySelector('[role="menuitem"]')).toBeNull();
+
+    await act(async () => trigger.click());
+
+    expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(2);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("copies the link from the menu and confirms it in the name, the label and the icon", async () => {
+    const trigger = await render();
+    await pick(trigger, "Copy link");
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith("https://tokenmaxxing.sh/bob-2");
+    expect(trigger.getAttribute("aria-label")).toBe("Profile link copied");
+    expect(trigger.textContent).toBe("Copied");
+    // The check that stands in for the label on narrow screens, beside the
+    // link icon that wide screens keep.
+    expect(trigger.querySelectorAll("svg")).toHaveLength(2);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("copies the view on screen: the agent and range filters ride along", async () => {
+    const url = sharedProfileUrl("https://tokenmaxxing.sh/bob-2", "codex", "1m");
+    expect(url).toBe("https://tokenmaxxing.sh/bob-2?agent=codex&range=1m");
+    // The default range and no agent are the bare profile URL.
+    expect(sharedProfileUrl("https://tokenmaxxing.sh/bob-2", undefined, DEFAULT_USAGE_RANGE)).toBe(
+      "https://tokenmaxxing.sh/bob-2",
+    );
+
+    const trigger = await render({ url });
+    await pick(trigger, "Copy link");
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(url);
+  });
+
+  it("opens the README card dialog for the profile, for any visitor", async () => {
+    const trigger = await render();
+    await pick(trigger, "Embed");
+
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Embed stats");
+    expect(dialog?.textContent).toContain(
+      "Copy the snippet into a GitHub README to show bob-2's stats.",
+    );
+    expect(dialog?.querySelector("code")?.textContent).toContain(
+      "(https://tokenmaxxing.sh/card/bob-2.svg)](https://tokenmaxxing.sh/bob-2)",
+    );
+    // Nothing was copied, and the trigger does not claim it was.
+    expect(writeText).not.toHaveBeenCalled();
+    expect(trigger.getAttribute("aria-label")).toBe("Share profile");
+  });
+
+  it("words the dialog in the second person on the viewer's own profile", async () => {
+    const trigger = await render({ ownProfile: true });
+    await pick(trigger, "Embed");
+
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain(
+      "Copy the snippet into your GitHub README to show your stats.",
+    );
+    expect(dialog?.textContent).not.toContain("bob-2's stats");
   });
 });

@@ -1,6 +1,6 @@
-import { useMemo } from "react";
-import { CaretDown, Check, LinkSimple } from "@phosphor-icons/react/ssr";
-import { useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
+import { useMemo, useRef, useState } from "react";
+import { CaretDown, Check, Code as CodeIcon, LinkSimple } from "@phosphor-icons/react/ssr";
+import { useQuery, useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
 import {
   createFileRoute,
   notFound,
@@ -19,11 +19,12 @@ import { StackedChartPanel } from "../../components/charts/stacked-bars";
 import { WeekdayBars } from "../../components/charts/weekday-bars";
 import { StatCard } from "../../components/stat-card";
 import { Avatar } from "../../components/ui/avatar";
-import { Button, buttonClassName } from "../../components/ui/button";
+import { buttonClassName } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { Code } from "../../components/ui/code";
 import { FilterBar } from "../../components/filter-bar";
 import { GithubMark } from "../../components/github-mark";
+import { ReadmeCardDialog } from "../../components/readme-card-dialog";
 import { Menu } from "../../components/ui/menu";
 import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard";
 import { agentLabel } from "../../lib/agents";
@@ -49,7 +50,12 @@ import {
   type DailyRange,
   type DailyRow,
 } from "./-lib/profile-charts";
-import { profileDailyQueryOptions, profileQueryOptions, queryKeys } from "../../lib/queries";
+import {
+  meQueryOptions,
+  profileDailyQueryOptions,
+  profileQueryOptions,
+  queryKeys,
+} from "../../lib/queries";
 import { optionalSearchParam, searchParam } from "../../lib/search";
 import { pageHead } from "../../lib/seo";
 import { githubProfileUrl } from "../../lib/site";
@@ -188,6 +194,8 @@ function ProfilePage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: profile } = useSuspenseQuery(profileQueryOptions(user));
   const { data: daily } = useSuspenseQuery(profileDailyQueryOptions(user));
+  // Resolved by the root loader during SSR; `null` when signed out.
+  const { data: viewer } = useQuery(meQueryOptions);
   const owner = profile.user;
   // Only agents the filter can select: a stored tag outside the current list
   // (older ingests accepted any) still counts toward "All agents".
@@ -214,8 +222,12 @@ function ProfilePage() {
         </div>
         <div className="flex shrink-0 items-stretch gap-2">
           <ProfileGithubLink githubLogin={owner.githubLogin} />
-          {/* Shares the view on screen: active filters ride along. */}
-          <ProfileShareButton url={sharedProfileUrl(profileUrl(profile), agent, timeframe)} />
+          <ProfileShareMenu
+            login={owner.login}
+            ownProfile={viewer?.user.login === owner.login}
+            // Shares the view on screen: active filters ride along.
+            url={sharedProfileUrl(profileUrl(profile), agent, timeframe)}
+          />
         </div>
       </header>
 
@@ -358,29 +370,66 @@ function ProfileGithubLink({ githubLogin }: { githubLogin: string | null }) {
 }
 
 /**
- * Copies the profile link. On phones it is an icon-only square like the GitHub
- * button beside it, so the two leave the login the room Share alone used to;
- * the label comes back from `sm` up.
+ * The ways to share a profile: copy its link, or embed its stats card in a
+ * GitHub README. Both are offered to every visitor, since the card is public.
+ *
+ * On phones the trigger is an icon-only square like the GitHub button beside
+ * it, so the two leave the login the room Share alone used to; the label comes
+ * back from `sm` up. Copying is confirmed on the trigger, which is what stays
+ * on screen once the menu has closed.
  */
-function ProfileShareButton({ url }: { url: string }) {
+function ProfileShareMenu({
+  login,
+  ownProfile,
+  url,
+}: {
+  login: string;
+  /** The viewer is signed in as this profile. */
+  ownProfile: boolean;
+  /** The link "Copy link" copies. */
+  url: string;
+}) {
   const { copiedKey, copy } = useCopyToClipboard();
+  const [readmeCardOpen, setReadmeCardOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const copied = copiedKey !== null;
 
   return (
-    <Button
-      aria-label={copied ? "Profile link copied" : "Share profile"}
-      // `max-sm:p-2` is the GitHub button's square around a 1rem icon.
-      className="shrink-0 max-sm:p-2"
-      onClick={() => void copy(url, "profile")}
-      size="sm"
-      variant="outline"
-    >
-      {/* Without the label the icon has to confirm the copy; with it, the
-          label does and the icon stays a link. */}
-      {copied ? <Check className="size-4 sm:hidden" /> : null}
-      <LinkSimple className={cn("size-4", copied && "max-sm:hidden")} />
-      <span className="max-sm:sr-only">{copied ? "Copied" : "Share"}</span>
-    </Button>
+    <>
+      <Menu>
+        <Menu.Trigger
+          aria-label={copied ? "Profile link copied" : "Share profile"}
+          className={cn(
+            buttonClassName({ size: "sm", variant: "outline" }),
+            // `max-sm:p-2` is the GitHub button's square around a 1rem icon.
+            "shrink-0 max-sm:p-2",
+          )}
+          ref={trigger}
+        >
+          {/* Without the label the icon has to confirm the copy; with it, the
+              label does and the icon stays a link. */}
+          {copied ? <Check className="size-4 sm:hidden" /> : null}
+          <LinkSimple className={cn("size-4", copied && "max-sm:hidden")} />
+          <span className="max-sm:sr-only">{copied ? "Copied" : "Share"}</span>
+        </Menu.Trigger>
+        <Menu.Content>
+          <Menu.Item icon={<LinkSimple />} onClick={() => void copy(url, "profile")}>
+            Copy link
+          </Menu.Item>
+          <Menu.Item icon={<CodeIcon />} onClick={() => setReadmeCardOpen(true)}>
+            Embed
+          </Menu.Item>
+        </Menu.Content>
+      </Menu>
+      <ReadmeCardDialog
+        // The menu item that opened it is gone by the time it closes.
+        finalFocus={trigger}
+        login={login}
+        onOpenChange={setReadmeCardOpen}
+        open={readmeCardOpen}
+        owner={ownProfile}
+      />
+    </>
   );
 }
 
@@ -617,4 +666,4 @@ function ProfileTrends({
   );
 }
 
-export { loadProfile, ProfileGithubLink, profileHead, ProfileShareButton, Route };
+export { loadProfile, ProfileGithubLink, profileHead, ProfileShareMenu, Route, sharedProfileUrl };
