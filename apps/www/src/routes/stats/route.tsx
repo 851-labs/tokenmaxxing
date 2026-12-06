@@ -9,6 +9,7 @@ import { AnimatedNumber, AnimatedText } from "../../components/animated-value";
 import { StackedBars, type StackedBarsMode } from "../../components/charts/stacked-bars";
 import { FilterBar } from "../../components/filter-bar";
 import { StatCard } from "../../components/stat-card";
+import { WrappedDialog } from "../../components/wrapped-dialog";
 import { SegmentedControl, type SegmentedOption } from "../../components/ui/segmented-control";
 import { cn } from "../../lib/cn";
 import {
@@ -23,6 +24,7 @@ import { statsQueryOptions } from "../../lib/queries";
 import { optionalSearchParam, searchParam } from "../../lib/search";
 import { pageHead } from "../../lib/seo";
 import { DEFAULT_USAGE_RANGE, USAGE_RANGE_OPTIONS } from "../../lib/usage-ranges";
+import { communityWrapped } from "../../lib/wrapped";
 import {
   DEFAULT_STATS_METRIC,
   deriveStatsView,
@@ -109,13 +111,21 @@ function StatsPage() {
 
   return (
     <>
-      <header className="px-4 py-8">
-        <h1 className="text-3xl font-semibold tracking-tight">Stats</h1>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Every public tokenmaxxing profile, combined: which models and coding agents people
-          actually use, and how much. Spend is an API-equivalent estimate for comparison, not
-          billing.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-8">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">Stats</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+            Every public tokenmaxxing profile, combined: which models and coding agents people
+            actually use, and how much. Spend is an API-equivalent estimate for comparison, not
+            billing.
+          </p>
+        </div>
+        <WrappedDialog
+          community
+          getRecap={(year) => communityWrapped(data, year)}
+          label="Tokenmaxxing Community"
+          slug="community"
+        />
       </header>
 
       {/* Every section follows the filters, so the bar stays pinned for the whole page. */}

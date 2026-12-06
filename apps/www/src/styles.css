@@ -45,6 +45,8 @@
   --font-sans: "Geist Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --animate-value-swap: value-swap 300ms cubic-bezier(0.2, 0, 0, 1);
+  --animate-wrapped-bar: wrapped-bar 460ms cubic-bezier(0.2, 0, 0, 1) both;
+  --animate-wrapped-rank: wrapped-rank 420ms cubic-bezier(0.2, 0, 0, 1) both;
   /* "Find me" on the leaderboard: hold an accent tint on the row, then fade it out. */
   --animate-row-highlight: row-highlight 2.4s ease-in;
 
@@ -62,6 +64,18 @@
       filter: blur(4px);
       opacity: 0;
       transform: translateY(0.25em);
+    }
+  }
+
+  @keyframes wrapped-bar {
+    from {
+      scale: 1 0;
+    }
+  }
+
+  @keyframes wrapped-rank {
+    from {
+      scale: 0 1;
     }
   }
 }

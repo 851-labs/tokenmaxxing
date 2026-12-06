@@ -255,7 +255,10 @@ function formatDay(date: string): string {
 function formatDayRange(first: string, last: string): string {
   return first === last
     ? formatDay(first)
-    : dayShort.formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`));
+    : dayShort
+        .formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`))
+        // ICU versions disagree on these spaces, including between Node and Chrome.
+        .replace(/\s*–\s*/u, "\u2009–\u2009");
 }
 
 /** A YYYY-MM-DD key without the year, e.g. "Oct 20" — for compact chart axes. */
