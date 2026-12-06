@@ -25,6 +25,7 @@ import { Code } from "../../components/ui/code";
 import { FilterBar } from "../../components/filter-bar";
 import { GithubMark } from "../../components/github-mark";
 import { ReadmeCardDialog } from "../../components/readme-card-dialog";
+import { WrappedDialog } from "../../components/wrapped-dialog";
 import { Menu } from "../../components/ui/menu";
 import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard";
 import { agentLabel } from "../../lib/agents";
@@ -59,6 +60,7 @@ import {
 import { optionalSearchParam, searchParam } from "../../lib/search";
 import { pageHead } from "../../lib/seo";
 import { githubProfileUrl } from "../../lib/site";
+import { profileWrapped } from "../../lib/wrapped";
 import {
   DEFAULT_USAGE_RANGE,
   USAGE_RANGE_MENU_OPTIONS,
@@ -222,6 +224,15 @@ function ProfilePage() {
         </div>
         <div className="flex shrink-0 items-stretch gap-2">
           <ProfileGithubLink githubLogin={owner.githubLogin} />
+          <WrappedDialog
+            avatarUrl={owner.avatarUrl}
+            getRecap={(year) => ({
+              ...profileWrapped(daily.days, year),
+              lifetimeSessions: profile.stats.sessionCount,
+            })}
+            label={`@${owner.login}`}
+            slug={owner.login}
+          />
           <ProfileShareMenu
             login={owner.login}
             ownProfile={viewer?.user.login === owner.login}
