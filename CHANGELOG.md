@@ -7,6 +7,11 @@ All notable changes to tokenmaxxing are documented here. Versions are anchored t
 
 ### Server
 
+- The parser version moves to `ccusage-v20-raw-10`, so each device re-counts its trailing window
+  once and days can come back lower. CLIs that run ccusage 20.1.3 or newer count OpenCode Claude
+  Agent turns once again for OpenCode builds that keep message content in `session_part`, and their
+  stored days were otherwise kept at the doubled count.
+
 - Rebuilding `/stats` no longer takes the API down. One rebuild ran 27 statements in a single D1
   transaction, about 14.8M rows read and 6.4 seconds of D1 time, which overloaded D1 and made every
   API route return 500s and 503s for 5 to 15 seconds, about 36 times a day. It now runs 6
