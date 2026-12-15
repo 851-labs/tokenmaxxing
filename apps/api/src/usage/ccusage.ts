@@ -12,13 +12,26 @@ import {
 import { Effect, Option, Schema } from "effect";
 
 /**
- * Stored as every raw-ingested row's `counted_by`. Bump it with any change
+ * Base version for a raw-ingested row's `counted_by`. Bump it with any change
  * to the rows a report yields (parsing, model labels, plausibility limits), or
  * to let a ccusage or CLI counting fix lower stored usage: only a new value
  * lets re-sent days come back lower or drop models (see `keptDays`). A bump
  * re-counts every device's trailing window once, losses included.
  */
 const PARSER_VERSION = "ccusage-v20-raw-9";
+
+// Only reports that require the fixed ccusage may lower previously inflated
+// days. Old CLIs can still resolve an older cached binary. Unrelated sources
+// must keep their protection against missing logs throughout the rollout.
+const DEDUPED_VERSION = `${PARSER_VERSION}-dedup`;
+
+function reportParserVersion(report: PersistableDailyReport): string {
+  if (report.source !== "omp" && report.source !== "opencode") return PARSER_VERSION;
+  const spec = /^ccusage@\^?20\.(\d+)\.(\d+)$/.exec(report.command[0] ?? "");
+  if (spec === null) return PARSER_VERSION;
+  const minor = Number(spec[1]);
+  return minor > 1 || (minor === 1 && Number(spec[2]) >= 3) ? DEDUPED_VERSION : PARSER_VERSION;
+}
 
 const MAX_MODELS_PER_DAY = 256;
 
@@ -337,6 +350,6 @@ function modelTotalTokens<T extends { totalTokens: number | undefined }>(
   return totals.map((total, index) => total + allocated[index]!);
 }
 
-export { parseRawUsageReports, PARSER_VERSION };
+export { DEDUPED_VERSION, parseRawUsageReports, PARSER_VERSION, reportParserVersion };
 
 export type { CoveredUsageDay, ParseRawUsageOptions, PersistableDailyReport };

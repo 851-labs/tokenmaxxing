@@ -380,6 +380,47 @@ describe("source cadence state file", () => {
     expect(await Effect.runPromise(readSourceCadenceState(path))).toBeNull();
   });
 
+  it("recounts only OpenCode and OMP once per successful source, retrying deferred runs", async () => {
+    const path = join(root, "service-sources.json");
+    const prepare = (full = false, since: string | undefined = "2026-12-20") =>
+      Effect.runPromise(
+        prepareSourceCadence({
+          cliVersion: "0.7.10",
+          full,
+          path,
+          since,
+          roots: { cwd: root, env: {}, home: root },
+          sources: ["opencode", "omp", "codex"],
+        }),
+      );
+    const first = await prepare();
+    expect(first.plans).toMatchObject({
+      opencode: { mode: "run", since: "2026-11-26" },
+      omp: { mode: "run", since: "2026-09-30" },
+      codex: { mode: "run", since: "2026-12-20" },
+    });
+    expect((await prepare(true, "2026-08-01")).plans.omp).toMatchObject({ since: "2026-08-01" });
+    await Effect.runPromise(
+      first.commit(
+        syncResult([
+          { source: "opencode", status: "synced", summary: summary(4) },
+          { source: "omp", status: "skipped", reason: "run_deadline", summary: null },
+        ]),
+      ),
+    );
+    const retry = await prepare();
+    expect(retry.plans.omp).toMatchObject({ mode: "run", since: "2026-09-30" });
+    expect(retry.plans.opencode).toMatchObject({ mode: "skip", reason: "unchanged" });
+    await Effect.runPromise(
+      retry.commit(
+        syncResult([{ source: "omp", status: "skipped", reason: "no_data", summary: null }]),
+      ),
+    );
+    const next = await prepare(true, "2026-12-01");
+    expect(next.plans.omp).toMatchObject({ mode: "run", since: "2026-12-01" });
+    expect(next.plans.opencode).toMatchObject({ mode: "run", since: "2026-12-01" });
+  });
+
   it.each(["jsonl", "jsonl.zst"])("syncs changed %s rollouts", async (extension) => {
     const home = join(root, "home");
     const rollout = join(home, ".codex", "sessions", "2026", "09", "25", `rollout-a.${extension}`);

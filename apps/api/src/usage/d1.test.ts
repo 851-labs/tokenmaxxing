@@ -15,7 +15,7 @@ import { makeTestLogger } from "../testing/logger";
 import { seedDevice, seedUsage, seedUser } from "../testing/seed";
 import { UsageRepositoryLive } from "./d1";
 import { makeUsageService, type StoredRawUsageReport, UsageRepository } from "./service";
-import { PARSER_VERSION } from "./ccusage";
+import { DEDUPED_VERSION, PARSER_VERSION } from "./ccusage";
 
 describe("D1 usage repository", () => {
   let database: TestDatabase;
@@ -394,7 +394,7 @@ describe("D1 usage repository", () => {
       expect(logger.entries).toMatchObject([
         {
           args: [{ days: ['["2026-10-06","codex"]'], deviceId: "device", kept: 1, userId: "user" }],
-          message: "Kept re-sent days counted lower the same way",
+          message: "Kept days from lower or outdated reports",
         },
       ]);
     });
@@ -448,6 +448,68 @@ describe("D1 usage repository", () => {
         { model: "gpt-6-mini", totalTokens: 2_000 },
         { model: "gpt-6-nano", totalTokens: 500 },
       ]);
+      expect(logger.entries).toHaveLength(1);
+    });
+
+    it.each(["omp", "opencode"] as const)(
+      "corrects %s once, even with overlapping CLI versions",
+      async (source) => {
+        const at = "2026-12-15T12:00:00.000Z";
+        function report(spec: string, models: [string, number, number][]): RawUsageReportInput {
+          return {
+            ...codexReport("2026-11-26", models),
+            source,
+            command: [spec, source === "omp" ? "pi" : source, "daily", "--json", "--breakdown"],
+          };
+        }
+        const old = report("ccusage@^20.0.49", [
+          ["opus", 9000, 0],
+          ["gpt-6", 3000, 0.02],
+        ]);
+        const corrected = report("ccusage@^20.1.3", [["gpt-6", 1000, 0.01]]);
+        await ingest("2026-12-14T12:00:00.000Z", old);
+        const logger = makeTestLogger();
+        await ingest(at, report("ccusage@^20.1.2", [["gpt-6", 1000, 0.01]]), { logger });
+        expect(rows()).toHaveLength(2);
+        await ingest(at, corrected);
+        const after = rows();
+        expect(after).toMatchObject([
+          { model: "gpt-6", totalTokens: 1000, countedBy: DEDUPED_VERSION },
+        ]);
+        await ingest(at, corrected);
+        await ingest(at, old, { logger });
+        await ingest(at, report("ccusage@^20.2.0", [["gpt-6", 500, 0.005]]), { logger });
+        expect(rows()).toEqual(after);
+        expect(logger.entries).toHaveLength(3);
+        await ingest(at, report("ccusage@^20.1.4", [["gpt-6", 2000, 0.02]]));
+        expect(rows()).toMatchObject([
+          { model: "gpt-6", totalTokens: 2000, countedBy: DEDUPED_VERSION },
+        ]);
+      },
+    );
+
+    it("keeps omitted days and protects unrelated sources on a ccusage upgrade", async () => {
+      const at = "2026-12-15T12:00:00.000Z";
+      const old = codexReport("2026-11-26", [["opus", 1000, 0]]);
+      await ingest(at, { ...old, source: "opencode" });
+      await ingest(at, old);
+      const before = rows();
+      await ingest(at, {
+        ...old,
+        source: "opencode",
+        command: ["ccusage@^20.1.3", "opencode", "daily"],
+        payload: { daily: [] },
+      });
+      const logger = makeTestLogger();
+      await ingest(
+        at,
+        {
+          ...codexReport("2026-11-26", [["opus", 500, 0]]),
+          command: ["ccusage@^20.1.3", "codex", "daily"],
+        },
+        { logger },
+      );
+      expect(rows()).toEqual(before);
       expect(logger.entries).toHaveLength(1);
     });
 

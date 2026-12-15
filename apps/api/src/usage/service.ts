@@ -16,8 +16,9 @@ import { sha256Hex } from "../auth/crypto";
 import type { DatabaseError } from "../database";
 import { latestUsageDateKey } from "../date-keys";
 import {
+  DEDUPED_VERSION,
   parseRawUsageReports,
-  PARSER_VERSION,
+  reportParserVersion,
   type CoveredUsageDay,
   type PersistableDailyReport,
 } from "./ccusage";
@@ -212,7 +213,7 @@ const makeUsageService = Effect.fn("makeUsageService")(function* (
         mergeSourceStats(parsed.sourceStats, sourceStats),
         syncedAt,
         parsed.coveredDays,
-        PARSER_VERSION,
+        new Map(rawReports.map((report) => [report.source, report.parserVersion])),
       );
 
       return {
@@ -290,7 +291,7 @@ function prepareRawReports(
           source: report.source,
           userId,
         }),
-        parserVersion: PARSER_VERSION,
+        parserVersion: reportParserVersion(report),
         payloadBytes: textEncoder.encode(payloadJson).byteLength,
         payloadHash,
         payloadJson,
@@ -349,7 +350,7 @@ function writeStructuredUsage(
   sourceStats: readonly SourceUsageStatsInput[],
   syncedAt: Date,
   coveredDays: readonly CoveredUsageDay[] = [],
-  countedBy?: string,
+  countedBy?: ReadonlyMap<string, string>,
 ) {
   return Effect.gen(function* () {
     const { accepted, rejected } = partitionPlausible(normalizeUsageDays(days));
@@ -364,23 +365,26 @@ function writeStructuredUsage(
     }
     const kept =
       countedBy === undefined
-        ? new Map<string, ReadonlyMap<string, number>>()
+        ? new Map<string, ReadonlyMap<string, number> | "stale">()
         : yield* keptDays(repository, userId, deviceId, coveredDays, accepted, countedBy);
     if (kept.size > 0) {
-      yield* Effect.logInfo("Kept re-sent days counted lower the same way", {
+      yield* Effect.logInfo("Kept days from lower or outdated reports", {
         days: [...kept.keys()].slice(0, LOG_SAMPLE_SIZE),
         deviceId,
         kept: kept.size,
         userId,
       });
     }
-    // A kept day only grows: models it lacks or that came back higher.
+    // Ignore outdated reports for corrected days. Otherwise a kept day
+    // can still grow with models it lacks or that came back higher.
     const normalizedDays: StoredUsageDay[] = accepted
       .filter((day) => {
-        const stored = kept.get(dayKey(day.date, day.source))?.get(day.model);
+        const prior = kept.get(dayKey(day.date, day.source));
+        if (prior === "stale") return false;
+        const stored = prior?.get(day.model);
         return stored === undefined || day.totalTokens > stored;
       })
-      .map((day) => ({ ...day, countedBy }));
+      .map((day) => ({ ...day, countedBy: countedBy?.get(day.source) }));
     for (let offset = 0; offset < normalizedDays.length; offset += UPSERT_CHUNK_SIZE) {
       yield* repository
         .upsertChunk(
@@ -465,10 +469,10 @@ function keptDays(
   deviceId: string,
   coveredDays: readonly CoveredUsageDay[],
   days: readonly UsageDayInput[],
-  countedBy: string,
+  countedBy: ReadonlyMap<string, string>,
 ) {
   return Effect.gen(function* () {
-    const kept = new Map<string, ReadonlyMap<string, number>>();
+    const kept = new Map<string, ReadonlyMap<string, number> | "stale">();
     if (coveredDays.length === 0) {
       return kept;
     }
@@ -484,9 +488,19 @@ function keptDays(
       stored.set(key, [...(stored.get(key) ?? []), row]);
     }
     for (const [key, rows] of stored) {
+      const version = countedBy.get(rows[0]!.source);
+      // A delayed scheduled run from the old CLI must not restore the
+      // duplicate models after a manual sync with the updated CLI.
+      if (
+        version !== DEDUPED_VERSION &&
+        rows.some((row) => row.userId === userId && row.countedBy === DEDUPED_VERSION)
+      ) {
+        kept.set(key, "stale");
+        continue;
+      }
       const total = rows.reduce((sum, row) => sum + row.totalTokens, 0);
       if (
-        rows.every((row) => row.countedBy === countedBy && row.userId === userId) &&
+        rows.every((row) => row.countedBy === version && row.userId === userId) &&
         total > (incoming.get(key) ?? 0)
       ) {
         kept.set(key, new Map(rows.map((row) => [row.model, row.totalTokens])));

@@ -31,6 +31,8 @@ const SOURCE_CADENCE_FILE_NAME = "service-sources.json";
 const COOLDOWN_FACTOR = 10;
 
 const SourceCadenceEntry = Schema.Struct({
+  /** This source completed its one-time ccusage 20.1.3 recount. */
+  dedupRecountAt: Schema.optional(Schema.String),
   /** Digest of the logs as they were just before the last successful upload. */
   fingerprint: Schema.optional(Schema.String),
   /** When the logs were last known to match it (ISO): the server is current up to here. */
@@ -157,6 +159,13 @@ function planSourceRun(input: PlanSourceRunInput): SyncSourcePlan {
   return { knownSessions, mode: "run", sessions: "reuse", since };
 }
 
+// The first corrected sync can happen after the affected days have fallen
+// outside the normal reconciliation window. Only widen these two sources.
+const RECOUNT_SINCE: Partial<Record<UsageSource, string>> = {
+  omp: "2026-09-30",
+  opencode: "2026-11-26",
+};
+
 function planSourceRuns(
   state: SourceCadenceState | null,
   input: {
@@ -169,12 +178,18 @@ function planSourceRuns(
 ): SyncSourcePlans {
   const plans: SyncSourcePlans = {};
   for (const source of input.sources) {
+    const entry = state?.sources[source];
+    const recount = entry?.dedupRecountAt ? undefined : RECOUNT_SINCE[source];
     plans[source] = planSourceRun({
-      entry: state?.sources[source],
-      fingerprint: input.fingerprints[source] ?? null,
+      entry,
+      // Retry failed or deferred recounts even with unchanged logs. Keep cooldowns.
+      fingerprint: recount === undefined ? (input.fingerprints[source] ?? null) : null,
       full: input.full,
       now: input.now,
-      since: input.since,
+      since:
+        recount === undefined || input.since === undefined
+          ? input.since
+          : earliestDateKey(input.since, recount),
     });
   }
 
@@ -223,6 +238,9 @@ function nextSourceCadenceState(
 
     if (result.status !== "failed") {
       const fingerprint = input.fingerprints[result.source] ?? null;
+      if (RECOUNT_SINCE[result.source] !== undefined && plan?.mode === "run") {
+        entry.dedupRecountAt = plannedAt;
+      }
       entry.fingerprintAt = plannedAt;
       if (fingerprint === null) {
         delete entry.fingerprint;
