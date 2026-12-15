@@ -29,6 +29,7 @@ const userFacingErrorTags = new Set([
   "NotLoggedInError",
   "OpenBrowserError",
   "PollCliLoginError",
+  "ServiceBackendError",
   "ServiceCommandNotFoundError",
   "ServiceConfigDirUnsupportedError",
   "ServiceDoctorProblemsError",
