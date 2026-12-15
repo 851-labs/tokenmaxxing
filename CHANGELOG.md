@@ -5,6 +5,14 @@ All notable changes to tokenmaxxing are documented here. Versions are anchored t
 
 ## Unreleased
 
+### Fixed
+
+- Usage sync now requires ccusage 20.1.3 or newer, so OpenCode Claude Agent turns count once
+  again. Since about 2026-11-26, OpenCode keeps message content in a new `session_part` table, and
+  older ccusage releases no longer matched these turns to their Claude Code sessions. They were
+  counted under both the claude and opencode sources, the OpenCode copy as the `opus` alias. Days
+  already synced keep the higher count until the server's parser version changes.
+
 ### Server
 
 - Rebuilding `/stats` no longer takes the API down. One rebuild ran 27 statements in a single D1
