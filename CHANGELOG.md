@@ -7,14 +7,16 @@ All notable changes to tokenmaxxing are documented here. Versions are anchored t
 
 ### Fixed
 
-- Usage sync now requires ccusage 20.1.3 or newer, so OpenCode Claude Agent turns count once
-  again. Since about 2026-11-26, OpenCode keeps message content in a new `session_part` table, and
-  older ccusage releases no longer matched these turns to their Claude Code sessions. They were
-  counted under both the claude and opencode sources, the OpenCode copy as the `opus` alias. Days
-  already synced keep the higher count until the server's parser version changes.
+- Sync requires ccusage 20.1.3 or newer. It recognizes Claude Agent turns stored in OpenCode's
+  `session_part` table and skips copied history in Oh My Pi (OMP) forks with a parent link.
+- Automatic sync rechecks OpenCode from November 26 and OMP from September 30, 2026 once per
+  device. For manual syncs, run `tokenmaxxing sync --sources opencode --since 2026-11-26` or
+  `tokenmaxxing sync --sources omp --since 2026-09-30` on the original device.
 
 ### Server
 
+- Updated OpenCode and OMP reports can correct inflated daily totals. A day missing from the
+  report keeps its stored usage, since the local logs may have been deleted.
 - Rebuilding `/stats` no longer takes the API down. One rebuild ran 27 statements in a single D1
   transaction, about 14.8M rows read and 6.4 seconds of D1 time, which overloaded D1 and made every
   API route return 500s and 503s for 5 to 15 seconds, about 36 times a day. It now runs 6
