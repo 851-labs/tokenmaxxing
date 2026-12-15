@@ -5,6 +5,8 @@ All notable changes to tokenmaxxing are documented here. Versions are anchored t
 
 ## Unreleased
 
+## 0.7.10 - 2026-12-15
+
 ### Fixed
 
 - Sync requires ccusage 20.1.3 or newer. It recognizes Claude Agent turns stored in OpenCode's
@@ -17,22 +19,10 @@ All notable changes to tokenmaxxing are documented here. Versions are anchored t
 
 - Updated OpenCode and OMP reports can correct inflated daily totals. A day missing from the
   report keeps its stored usage, since the local logs may have been deleted.
-- Rebuilding `/stats` no longer takes the API down. One rebuild ran 27 statements in a single D1
-  transaction, about 14.8M rows read and 6.4 seconds of D1 time, which overloaded D1 and made every
-  API route return 500s and 503s for 5 to 15 seconds, about 36 times a day. It now runs 6
-  statements, about 1.7M rows read and 2 seconds, and returns the same numbers. The snapshot is
-  still rebuilt at most every 10 minutes per Cloudflare data center.
-- Ingest rejects fabricated usage rows it used to accept. Each usage row (one model on one day) is
-  now capped at 25B uncached input tokens, 10B output tokens, 10B cache-write tokens, 500B
-  cache-read and total tokens, and $250k. These caps were lowered from 1T tokens per field and $1M.
-  Rows whose model name cannot be a model id are rejected too: names with no letter, a single
-  character, markup or quote characters, non-ASCII or control characters, or a URL. Claude Code's
-  `<synthetic>` is still accepted. The parser version moves to `ccusage-v20-raw-9`, so a re-sent day
-  drops rows that are now rejected.
-- The parser version moves to `ccusage-v20-raw-8`, so each device re-counts its trailing window
-  once and days can come back lower. CLIs that run ccusage 20.0.49 or newer stop counting OpenCode
-  Claude Agent turns under both the claude and opencode sources, and their stored days were
-  otherwise kept at the doubled count.
+- The API rejects implausible token counts and invalid model names. It also applies these
+  checks to previously stored days when devices resend them.
+- Rebuilding `/stats` now uses six database statements instead of 27 to prevent API outages
+  during refreshes.
 
 ## 0.7.9 - 2026-11-15
 
