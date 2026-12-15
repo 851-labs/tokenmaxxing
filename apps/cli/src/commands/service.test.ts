@@ -2192,6 +2192,11 @@ describe("service repair helpers", () => {
     }
   });
 
+  it("never registers a scheduler for manual installs", () => {
+    expect(serviceRepairCanInstallScheduler({ backend: "manual" })).toBe(false);
+    expect(serviceRepairCanInstallScheduler({ backend: "manual", deferred: true })).toBe(false);
+  });
+
   it("does not allow deferred launchd repairs to reinstall the scheduler", () => {
     expect(serviceRepairCanInstallScheduler({ backend: "launchd", deferred: true })).toBe(false);
     expect(serviceRepairCanInstallScheduler({ backend: "launchd", deferred: false })).toBe(true);
@@ -4615,6 +4620,117 @@ describe("serviceAutoUpdateCheck", () => {
 });
 
 describe("serviceInstallProgram", () => {
+  const initialConfig = {
+    apiUrl: "https://api.tokenmaxxing.example",
+    wwwUrl: "https://tokenmaxxing.example",
+  };
+
+  it.each([
+    ["ENOENT", "systemctl was not found"],
+    [1, "could not reach the systemd user manager"],
+  ] as const)("rejects unavailable systemd (%s) before login or writes", async (code, detail) => {
+    const { layer, state } = makeTestLayer({ initialConfig });
+    const { runtime, written, installed, pointerWrites } = makeInstallRuntime();
+    const exit = await Effect.runPromiseExit(
+      serviceInstallProgram(
+        { force: false, refresh: false },
+        {
+          ...runtime,
+          platform: "linux",
+          runExecutable: () => Effect.fail({ code }),
+        },
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(failureTag(exit)).toBe("ServiceBackendError");
+    if (Exit.isFailure(exit)) {
+      expect(exit.cause.reasons.find(Cause.isFailReason)?.error).toMatchObject({
+        detail,
+        hint: expect.stringContaining("tokenmaxxing service install --backend manual"),
+      });
+    }
+    expect(state.browserUrls).toEqual([]);
+    expect([...written, ...installed, ...pointerWrites]).toEqual([]);
+  });
+
+  it("probes the user manager without requiring an active timer on a fresh Linux install", async () => {
+    const { layer } = makeTestLayer({ initialConfig });
+    const { runtime, installed } = makeInstallRuntime();
+    const commands: string[][] = [];
+    await Effect.runPromise(
+      serviceInstallProgram(
+        { force: false, refresh: false },
+        {
+          ...runtime,
+          platform: "linux",
+          runExecutable: (command, args) => {
+            commands.push([command, ...args]);
+            return Effect.void;
+          },
+        },
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(commands).toEqual([["systemctl", "--user", "show", "--property=Version"]]);
+    expect(installed[0]?.backend).toBe("systemd");
+  });
+
+  it("installs and refreshes a manual wrapper and runner without probing or installing systemd", async () => {
+    const { layer, state } = makeTestLayer({ initialConfig });
+    const home = await mkdtemp(join(tmpdir(), "tmx-manual-"));
+    try {
+      const { runtime, installed, written, pointerWrites } = makeInstallRuntime({
+        env: { TOKENMAXXING_CONFIG_DIR: home },
+      });
+      const linux = {
+        ...runtime,
+        home,
+        platform: "linux" as const,
+        runExecutable: () => Effect.die("unexpected systemctl"),
+        readMetadata: () => Effect.succeed(written.at(-1)?.metadata ?? null),
+      };
+      await Effect.runPromise(
+        serviceInstallProgram({ backend: "manual", force: false, refresh: false }, linux).pipe(
+          Effect.provide(layer),
+        ),
+      );
+      expect(state.logs).toContainEqual(expect.stringContaining(written[0]!.paths.wrapperPath));
+      await Effect.runPromise(
+        serviceInstallProgram({ force: false, refresh: true }, linux).pipe(Effect.provide(layer)),
+      );
+      expect(written).toHaveLength(2);
+      for (const write of written) {
+        expect(write.paths).toMatchObject({ backend: "manual", definitionPath: null });
+        expect(write.metadata).toMatchObject({
+          backend: "manual",
+          autoUpdateManager: "registry",
+          schedule: expect.stringContaining("externally"),
+        });
+        expect(write.wrapper).toContain("--scheduled");
+      }
+      expect(pointerWrites).toHaveLength(2);
+      expect(installed).toEqual([]);
+      const switched = await Effect.runPromiseExit(
+        serviceInstallProgram({ backend: "systemd", force: false, refresh: false }, linux).pipe(
+          Effect.provide(layer),
+        ),
+      );
+      expect(failureTag(switched)).toBe("ServiceBackendError");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a Linux backend on other platforms", async () => {
+    const { layer } = makeTestLayer({ initialConfig });
+    const { runtime, written } = makeInstallRuntime();
+    const exit = await Effect.runPromiseExit(
+      serviceInstallProgram({ backend: "manual", force: false, refresh: false }, runtime).pipe(
+        Effect.provide(layer),
+      ),
+    );
+    expect(failureTag(exit)).toBe("ServiceBackendError");
+    expect(written).toEqual([]);
+  });
+
   it("starts browser login and installs the service when no stored token exists", async () => {
     const { layer, state } = makeTestLayer({
       initialConfig: {
@@ -5447,6 +5563,43 @@ describe("service doctor", () => {
   function doctorLineFor(check: DoctorCheck) {
     return `${check.status} ${check.label} ${check.detail}`;
   }
+
+  it("checks the manual wrapper and runner but cannot judge an external schedule", () => {
+    const linux = healthyFacts("linux");
+    const facts: ServiceDoctorFacts = {
+      ...linux,
+      paths: { ...linux.paths, backend: "manual", definitionPath: null },
+      metadata: { ...linux.metadata!, backend: "manual" },
+      definitionExists: false,
+      owner: "none",
+      nativeStatus: { active: null, command: null, detail: "manual schedule managed externally" },
+    };
+    const checks = serviceDoctorChecks(facts);
+    expect(serviceDoctorHealth(checks)).toBe("ok");
+    expect(checks[0]).toMatchObject({ label: "scheduler", status: "info" });
+    expect(checks.map((check) => check.label)).not.toContain("active");
+    expect(checks.map((check) => check.label)).not.toContain("definition");
+    expect(serviceDoctorChecks({ ...facts, installed: false, wrapper: null })).toContainEqual(
+      expect.objectContaining({ label: "wrapper", status: "fail", fix: repair }),
+    );
+  });
+
+  it("recommends manual scheduling when systemd is unavailable", () => {
+    const checks = serviceDoctorChecks({
+      ...healthyFacts("linux"),
+      nativeStatus: {
+        active: false,
+        command: "systemctl",
+        detail: "systemctl was not found",
+        unavailable: true,
+      },
+      owner: "none",
+      metadata: null,
+      wrapper: null,
+      installed: false,
+    });
+    expect(checks[0]?.fix).toContain("service install --backend manual");
+  });
 
   it.each(platforms)("exits 0 on a healthy %s install, every check OK", async (platform) => {
     const checks = serviceDoctorChecks(healthyFacts(platform));

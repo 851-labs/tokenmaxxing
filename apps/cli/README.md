@@ -21,10 +21,24 @@ You can also install globally with `bun add -g --trust @851-labs/tokenmaxxing@la
 `pnpm add -g @851-labs/tokenmaxxing@latest`, or
 `yarn global add @851-labs/tokenmaxxing@latest`.
 
-The background service uses the global `tokenmaxxing` binary and syncs every
-5 minutes. It auto-updates through the package manager that installed the
-global binary (bun, npm, pnpm, or yarn) when that package manager can be
-detected. Custom log roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HERMES_HOME`,
+The background service uses a self-updating runner and syncs every five
+minutes via launchd, a systemd user timer, or Windows Task Scheduler.
+
+On Linux without a working systemd user manager, run
+`tokenmaxxing service install --backend manual`. If a previous install left
+systemd units behind, run `tokenmaxxing service uninstall` first. Schedule the
+printed wrapper as your user every five minutes. For example, add the following
+line to your user crontab, adjusting the path if needed.
+
+```cron
+*/5 * * * * "$HOME/.config/tokenmaxxing/tokenmaxxing.sh"
+```
+
+Manual mode persists across repairs and upgrades. The CLI can check the wrapper,
+runner and last sync, but cannot check or remove your external schedule. Remove
+that job when uninstalling or switching back to systemd.
+
+Custom log roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HERMES_HOME`,
 the other agents' data-directory variables such as `OPENCODE_DATA_DIR`,
 `GEMINI_DATA_DIR`, `COPILOT_HOME`, `PI_AGENT_DIR`, `GROK_HOME` or
 `AMP_DATA_DIR`, and `XDG_DATA_HOME`/`XDG_CONFIG_HOME`) are captured at

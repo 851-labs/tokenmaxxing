@@ -180,7 +180,9 @@ const LEGACY_SCHEDULE_TIMES: readonly ScheduleTime[] = [
   { hour: 21, minute: 0 },
 ];
 
-type ServiceBackend = "launchd" | "systemd" | "windows-task-scheduler";
+const linuxBackends = ["systemd", "manual"] as const;
+type LinuxBackend = (typeof linuxBackends)[number];
+type ServiceBackend = "launchd" | LinuxBackend | "windows-task-scheduler";
 type AutoUpdateManager = "bun" | "npm" | "pnpm" | "yarn";
 type ServiceMetadataAutoUpdateManager = AutoUpdateManager | "registry";
 
@@ -196,6 +198,7 @@ interface ScheduleTime {
 }
 
 interface ServiceInstallOptions {
+  backend?: LinuxBackend | undefined;
   force: boolean;
   json?: boolean | undefined;
   refresh: boolean;
@@ -364,8 +367,10 @@ interface ServiceLogWriter {
 }
 
 interface ServiceNativeSchedulerStatus {
-  active: boolean;
-  command: string;
+  // A manual schedule belongs to the user. Its state is not observable.
+  active: boolean | null;
+  command: string | null;
+  unavailable?: boolean;
   detail: string;
 }
 
@@ -381,7 +386,7 @@ interface ServiceCheckIn {
   repairStatus?: ServiceRepairStatus | undefined;
   runnerTarget?: string | undefined;
   runnerVersion?: string | undefined;
-  schedulerActive: boolean;
+  schedulerActive: boolean | undefined;
   status: ServiceCheckInStatus;
 }
 
@@ -467,6 +472,18 @@ class ServiceUnsupportedPlatformError extends Data.TaggedError("ServiceUnsupport
 }> {
   override get message() {
     return `error: service install is not supported on ${this.platform}\nhint: supported platforms are macOS, Linux, and Windows`;
+  }
+}
+
+const SYSTEMD_UNAVAILABLE_HINT =
+  "use a working systemd user session or schedule the wrapper yourself with tokenmaxxing service install --backend manual (run tokenmaxxing service uninstall first if already installed)";
+
+class ServiceBackendError extends Data.TaggedError("ServiceBackendError")<{
+  readonly detail: string;
+  readonly hint: string;
+}> {
+  override get message() {
+    return `error: ${this.detail}\nhint: ${this.hint}`;
   }
 }
 
@@ -761,13 +778,20 @@ function causeLine(cause: unknown): string {
 const installCommand = Command.make(
   "install",
   {
+    backend: Flag.Literals("backend", linuxBackends).pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Linux scheduler (default: systemd). Use manual to schedule the wrapper yourself",
+      ),
+    ),
     force: booleanFlag("force").pipe(
       Flag.withDescription("Deprecated; service install uses a managed runner"),
     ),
     json: booleanFlag("json").pipe(Flag.withDescription("Output machine-readable JSON")),
     refresh: booleanFlag("refresh").pipe(Flag.withHidden),
   },
-  ({ force, json, refresh }) => serviceInstallEffect({ force, json, refresh }),
+  ({ backend, force, json, refresh }) =>
+    serviceInstallEffect({ backend: Option.getOrUndefined(backend), force, json, refresh }),
 ).pipe(Command.withDescription("Install automatic sync"));
 
 const uninstallCommand = Command.make(
@@ -839,6 +863,7 @@ function serviceInstallProgram(
     env?: Record<string, string | undefined>;
     findCommandInstall?: () => Effect.Effect<CommandInstall | null, unknown>;
     home?: string;
+    runExecutable?: typeof runExecutable;
     installScheduler?: (
       paths: ServicePaths,
       change: ServiceFilesChange,
@@ -874,8 +899,45 @@ function serviceInstallProgram(
     // even create one with a tab in it) must say so, not ask to log in.
     const env = runtime.env ?? process.env;
     const platform = runtime.platform ?? process.platform;
-    const shellPaths = yield* servicePathsEffect(env, runtime.home, platform);
-    yield* ensureServiceConfigDirSupported(shellPaths);
+    const installedPaths = yield* servicePathsEffect(
+      env,
+      runtime.home,
+      platform,
+      runtime.readMetadata,
+    );
+    yield* ensureServiceConfigDirSupported(installedPaths);
+    if (options.backend !== undefined && platform !== "linux") {
+      return yield* Effect.fail(
+        new ServiceBackendError({
+          detail: "--backend is only supported on Linux",
+          hint: "run tokenmaxxing service install without --backend",
+        }),
+      );
+    }
+    if (options.backend !== undefined && options.backend !== installedPaths.backend) {
+      // Do not leave an enabled timer pointing at a manually scheduled wrapper.
+      const owner = yield* serviceDefinitionOwner(installedPaths);
+      if (installedPaths.backend === "manual" || owner === "this" || owner === "unknown") {
+        return yield* Effect.fail(
+          new ServiceBackendError({
+            detail: `this config directory already uses ${installedPaths.backend}`,
+            hint:
+              installedPaths.backend === "manual"
+                ? "remove the external schedule and run tokenmaxxing service uninstall before switching backends"
+                : "run tokenmaxxing service uninstall before switching backends",
+          }),
+        );
+      }
+    }
+    const shellPaths =
+      options.backend === "manual" ? manualServicePaths(installedPaths) : installedPaths;
+    if (shellPaths.backend === "systemd") {
+      const spinner = yield* humanSpinner("Checking systemd user manager", options);
+      yield* probeSystemd(runtime.runExecutable).pipe(
+        Effect.tap(() => Effect.sync(() => spinner.stop("Systemd user manager reachable"))),
+        Effect.tapError(() => Effect.sync(() => spinner.error("Systemd user manager unavailable"))),
+      );
+    }
 
     if (!options.refresh) {
       yield* resolveSyncAuth({ json: options.json === true });
@@ -974,7 +1036,7 @@ function serviceInstallProgram(
         runnerPath: installedRunner.path,
         runnerTarget: installedRunner.target,
         runnerVersion: installedRunner.version,
-        schedule: scheduleDescription(),
+        schedule: scheduleDescription(paths.backend),
         templateVersion: SERVICE_TEMPLATE_VERSION,
         version: 1,
       };
@@ -994,15 +1056,16 @@ function serviceInstallProgram(
         ),
         Effect.mapError((cause) => new ServiceInstallError({ cause })),
       );
-      const schedulerSpinner = yield* humanSpinner("Installing scheduler", options);
-      yield* (runtime.installScheduler ?? installNativeScheduler)(paths, filesChange).pipe(
-        Effect.tap(() => Effect.sync(() => schedulerSpinner.stop("Scheduler installed"))),
-        Effect.tapError(() =>
-          Effect.sync(() => schedulerSpinner.error("Failed installing scheduler")),
-        ),
-        Effect.mapError((cause) => new ServiceInstallError({ cause })),
-      );
-
+      if (paths.backend !== "manual") {
+        const schedulerSpinner = yield* humanSpinner("Installing scheduler", options);
+        yield* (runtime.installScheduler ?? installNativeScheduler)(paths, filesChange).pipe(
+          Effect.tap(() => Effect.sync(() => schedulerSpinner.stop("Scheduler installed"))),
+          Effect.tapError(() =>
+            Effect.sync(() => schedulerSpinner.error("Failed installing scheduler")),
+          ),
+          Effect.mapError((cause) => new ServiceInstallError({ cause })),
+        );
+      }
       return installedRunner;
     }).pipe(Effect.ensuring(releaseServiceRunLock(paths.updateLockPath, updateLock.lock.ownerId)));
 
@@ -1017,15 +1080,24 @@ function serviceInstallProgram(
         autoUpdate,
         backend: paths.backend,
         logPath: paths.logPath,
-        schedule: scheduleDescription(),
+        schedule: scheduleDescription(paths.backend),
         status: "ok",
         wrapperPath: paths.wrapperPath,
       });
       return;
     }
 
-    yield* humanLog("success", "Automatic sync installed", options);
-    yield* humanLog("info", `Schedule: ${scheduleDescription()}`, options);
+    if (paths.backend === "manual") {
+      yield* humanLog("success", "Sync wrapper installed", options);
+      yield* humanLog(
+        "info",
+        `Schedule this command every ${SERVICE_INTERVAL_MINUTES} minutes as your user: ${shellQuote(paths.wrapperPath)}`,
+        options,
+      );
+    } else {
+      yield* humanLog("success", "Automatic sync installed", options);
+      yield* humanLog("info", `Schedule: ${scheduleDescription()}`, options);
+    }
     yield* humanLog("info", `Backend: ${paths.backend}`, options);
     yield* humanLog("info", `Log: ${paths.logPath}`, options);
     yield* humanLog("info", `Runner: ${runner.path}`, options);
@@ -1040,14 +1112,16 @@ function serviceUninstallEffect(options: { json?: boolean | undefined } = {}) {
     Effect.gen(function* () {
       const paths = yield* servicePathsEffect();
 
-      const schedulerSpinner = yield* humanSpinner("Unregistering scheduler", options);
-      yield* uninstallNativeScheduler(paths).pipe(
-        Effect.tap(() => Effect.sync(() => schedulerSpinner.stop("Scheduler unregistered"))),
-        Effect.tapError(() =>
-          Effect.sync(() => schedulerSpinner.error("Failed unregistering scheduler")),
-        ),
-        Effect.mapError((cause) => new ServiceUninstallError({ cause })),
-      );
+      if (paths.backend !== "manual") {
+        const schedulerSpinner = yield* humanSpinner("Unregistering scheduler", options);
+        yield* uninstallNativeScheduler(paths).pipe(
+          Effect.tap(() => Effect.sync(() => schedulerSpinner.stop("Scheduler unregistered"))),
+          Effect.tapError(() =>
+            Effect.sync(() => schedulerSpinner.error("Failed unregistering scheduler")),
+          ),
+          Effect.mapError((cause) => new ServiceUninstallError({ cause })),
+        );
+      }
       const filesSpinner = yield* humanSpinner("Removing service files", options);
       yield* removeRetiredServiceRunners(paths.runnersDir);
       const runners = yield* removeServiceFiles(paths).pipe(
@@ -1062,12 +1136,21 @@ function serviceUninstallEffect(options: { json?: boolean | undefined } = {}) {
       // handle in; the service itself is already gone either way.
       const pendingRemoval = runners._tag === "removed" ? [] : [runners.path];
 
+      const reminder =
+        paths.backend === "manual"
+          ? `Remove the external schedule for ${paths.wrapperPath}`
+          : undefined;
       if (options.json) {
-        yield* writeJson({ pendingRemoval, removed: true, status: "ok" });
+        yield* writeJson({ pendingRemoval, reminder, removed: true, status: "ok" });
         return;
       }
 
-      yield* humanLog("success", "Automatic sync uninstalled", options);
+      yield* humanLog(
+        "success",
+        reminder ? "Sync wrapper uninstalled" : "Automatic sync uninstalled",
+        options,
+      );
+      if (reminder) yield* humanLog("info", reminder, options);
       if (runners._tag === "retired") {
         yield* humanLog(
           "info",
@@ -1119,7 +1202,7 @@ function repairServiceProgram(options: ServiceRepairOptions = {}) {
       parseServiceRepairReason(options.reason) ??
       serviceRepairReason({
         reloadRequired,
-        schedulerActive: initialNativeStatus.active,
+        schedulerActive: initialNativeStatus.active ?? undefined,
       });
     const { reason: repairReason, reported: reportedReason } = serviceRepairReasons({
       deferred: options.deferred === true,
@@ -1167,6 +1250,9 @@ function repairServiceProgram(options: ServiceRepairOptions = {}) {
       if (newer?.template !== undefined) {
         return yield* Effect.fail(new ServiceNewerThanCliError({ command: "repair", newer }));
       }
+      if (initialNativeStatus.unavailable) {
+        return yield* Effect.fail(systemdUnavailable(initialNativeStatus.detail));
+      }
 
       const updateLock = yield* acquireServiceUpdateLock(paths.updateLockPath, new Date()).pipe(
         Effect.mapError((cause) => new ServiceRepairError({ cause })),
@@ -1210,7 +1296,7 @@ function repairServiceProgram(options: ServiceRepairOptions = {}) {
           runnerPath: runner.path,
           runnerTarget: runner.target,
           runnerVersion: runner.version,
-          schedule: scheduleDescription(),
+          schedule: scheduleDescription(paths.backend),
           templateVersion: SERVICE_TEMPLATE_VERSION,
           version: 1,
         };
@@ -1226,6 +1312,7 @@ function repairServiceProgram(options: ServiceRepairOptions = {}) {
         );
 
         const nativeStatus = yield* readNativeSchedulerStatus(paths);
+        if (nativeStatus.active === null) return nativeStatus;
         const needsSchedulerInstall = serviceRepairNeedsSchedulerInstall({
           deferred: options.deferred,
           reason: repairReason,
@@ -1317,7 +1404,11 @@ function repairServiceProgram(options: ServiceRepairOptions = {}) {
       return;
     }
 
-    yield* humanLog("success", "Automatic sync repaired", options);
+    yield* humanLog(
+      "success",
+      paths.backend === "manual" ? "Sync wrapper repaired" : "Automatic sync repaired",
+      options,
+    );
     yield* humanLog("info", `Scheduler: ${repairResult.nativeStatus.detail}`, options);
   });
 }
@@ -1382,7 +1473,7 @@ function serviceStatusEffect(options: { json?: boolean | undefined } = {}) {
         runnerPath: metadata?.runnerPath ?? null,
         runnerTarget: metadata?.runnerTarget ?? null,
         runnerVersion: metadata?.runnerVersion ?? null,
-        schedule: metadata?.schedule ?? scheduleDescription(),
+        schedule: metadata?.schedule ?? scheduleDescription(paths.backend),
         scheduler: nativeStatus,
         status: "ok",
         templateVersion: metadata?.templateVersion ?? null,
@@ -1399,7 +1490,11 @@ function serviceStatusEffect(options: { json?: boolean | undefined } = {}) {
         console.log(`Backend: ${status.backend}`);
         console.log(`Schedule: ${status.schedule}`);
         console.log(`Auto-update: ${status.autoUpdate}`);
-        console.log(`Scheduler active: ${status.scheduler.active ? "yes" : "no"}`);
+        if (status.scheduler.active !== null) {
+          console.log(`Scheduler active: ${status.scheduler.active ? "yes" : "no"}`);
+        } else {
+          console.log(`Wrapper: ${status.wrapperPath}`);
+        }
         console.log(`Scheduler detail: ${status.scheduler.detail}`);
         console.log(`Service template: ${status.templateVersion ?? "unknown"}`);
         console.log(`Reload required: ${status.reloadRequired ? "yes" : "no"}`);
@@ -1589,6 +1684,24 @@ function readServiceDoctorFacts(paths: ServicePaths) {
   });
 }
 
+function doctorSchedulerChecks(facts: ServiceDoctorFacts, repair: string): DoctorCheck[] {
+  const { paths, nativeStatus } = facts;
+  if (paths.backend === "manual") {
+    return [doctorCheck("info", "scheduler", nativeStatus.detail)];
+  }
+  if (nativeStatus.unavailable) {
+    return [doctorProblem("fail", "scheduler", nativeStatus.detail, SYSTEMD_UNAVAILABLE_HINT)];
+  }
+  return [
+    facts.installed
+      ? doctorCheck("ok", "scheduler", `installed (${paths.backend})`)
+      : doctorProblem("fail", "scheduler", `not installed (${paths.backend})`, repair),
+    nativeStatus.active
+      ? doctorCheck("ok", "active", nativeStatus.detail)
+      : doctorProblem("fail", "active", nativeStatus.detail, repair),
+  ];
+}
+
 /**
  * Judges what `readServiceDoctorFacts` read. With nothing installed for this
  * config dir, the checks of the service's own files are left out: each would
@@ -1614,18 +1727,17 @@ function serviceDoctorChecks(facts: ServiceDoctorFacts): DoctorCheck[] {
               "fail",
               "scheduler",
               `not installed (${paths.backend})`,
-              "install with tokenmaxxing service install",
+              facts.nativeStatus.unavailable
+                ? SYSTEMD_UNAVAILABLE_HINT
+                : "install with tokenmaxxing service install",
             ),
       ]
     : [
-        facts.installed
-          ? doctorCheck("ok", "scheduler", `installed (${paths.backend})`)
-          : doctorProblem("fail", "scheduler", `not installed (${paths.backend})`, repair),
-        facts.nativeStatus.active
-          ? doctorCheck("ok", "active", facts.nativeStatus.detail)
-          : doctorProblem("fail", "active", facts.nativeStatus.detail, repair),
+        ...doctorSchedulerChecks(facts, repair),
         doctorTemplateCheck(metadata, facts.reloadRequired),
-        doctorDefinitionCheck(paths, facts.definitionExists),
+        ...(paths.backend === "manual"
+          ? []
+          : [doctorDefinitionCheck(paths, facts.definitionExists)]),
         facts.wrapper === null
           ? doctorProblem("fail", "wrapper", `missing: ${paths.wrapperPath}`, repair)
           : doctorCheck("ok", "wrapper", paths.wrapperPath),
@@ -1754,11 +1866,14 @@ function runServiceSyncOnce(paths: ServicePaths, options: ServiceRunOptions) {
     yield* removeRetiredServiceRunners(paths.runnersDir);
     const nativeStatus = yield* readNativeSchedulerStatus(paths);
     const reloadRequired = serviceReloadRequired(metadata, currentState);
+    const schedulerActive = nativeStatus.active ?? undefined;
+    const canScheduleRepair =
+      options.scheduled && paths.backend !== "manual" && !nativeStatus.unavailable;
     const baseCheckIn = {
       backend: paths.backend,
       reloadRequired,
       ...serviceRunnerCheckIn(metadata),
-      schedulerActive: nativeStatus.active,
+      schedulerActive,
     };
 
     if (options.scheduled) {
@@ -1780,7 +1895,7 @@ function runServiceSyncOnce(paths: ServicePaths, options: ServiceRunOptions) {
         durationMs: Date.now() - startedAtMs,
         error: serviceAuthFailureError(authResult.cause),
         reloadRequired,
-        schedulerActive: nativeStatus.active,
+        schedulerActive,
         since: scheduledSince,
         version: cliVersion,
       });
@@ -1789,7 +1904,7 @@ function runServiceSyncOnce(paths: ServicePaths, options: ServiceRunOptions) {
         reason: serviceRepairReason({
           serviceFailed: !isTransientServiceFailure(authResult.cause),
         }),
-        scheduled: options.scheduled,
+        scheduled: canScheduleRepair,
       });
       const finalFailedState =
         repairReport === undefined ? failedState : serviceRepairState(failedState, repairReport);
@@ -1811,7 +1926,7 @@ function runServiceSyncOnce(paths: ServicePaths, options: ServiceRunOptions) {
     const auth = authResult.value;
     const existingRepairReason = serviceRepairReason({
       reloadRequired,
-      schedulerActive: nativeStatus.active,
+      schedulerActive,
     });
     yield* writeServiceCheckIn(auth, {
       ...baseCheckIn,
@@ -1832,7 +1947,7 @@ function runServiceSyncOnce(paths: ServicePaths, options: ServiceRunOptions) {
       lastAttemptAt: startedAtIso,
       lastCliVersion: cliVersion,
       lastError: undefined,
-      lastSchedulerActive: nativeStatus.active,
+      lastSchedulerActive: schedulerActive,
       lastSince: scheduledSince,
       reloadRequired,
       version: 1,
@@ -1881,14 +1996,14 @@ function runServiceSyncOnce(paths: ServicePaths, options: ServiceRunOptions) {
         durationMs: Date.now() - startedAtMs,
         error: String(result.cause),
         reloadRequired,
-        schedulerActive: nativeStatus.active,
+        schedulerActive,
         since: scheduledSince,
         version: cliVersion,
       });
       const repairReport = yield* maybeScheduleDeferredServiceRepair({
         commandPath: metadata?.commandPath,
         reason: serviceRepairReason({ serviceFailed: !isTransientServiceFailure(result.cause) }),
-        scheduled: options.scheduled,
+        scheduled: canScheduleRepair,
       });
       const finalFailedState =
         repairReport === undefined ? failedState : serviceRepairState(failedState, repairReport);
@@ -1924,7 +2039,7 @@ function runServiceSyncOnce(paths: ServicePaths, options: ServiceRunOptions) {
       reloadRequired,
       result: result.value,
       reconciledAt: reconcile ? startedAtIso : undefined,
-      schedulerActive: nativeStatus.active,
+      schedulerActive,
       since: scheduledSince,
       successAt,
       usageReplacementBackfillVersion:
@@ -1939,9 +2054,9 @@ function runServiceSyncOnce(paths: ServicePaths, options: ServiceRunOptions) {
       reason: serviceRepairReason({
         autoUpdated,
         reloadRequired,
-        schedulerActive: nativeStatus.active,
+        schedulerActive,
       }),
-      scheduled: options.scheduled,
+      scheduled: canScheduleRepair,
     });
     const finalSuccessState =
       repairReport === undefined ? successState : serviceRepairState(successState, repairReport);
@@ -2099,7 +2214,7 @@ function writeServiceLockedCheckIn(paths: ServicePaths, lockStatus: ServiceLockS
       error: formatServiceLockSkip(lockStatus),
       reloadRequired: serviceReloadRequired(metadata, state),
       ...serviceRunnerCheckIn(metadata),
-      schedulerActive: nativeStatus.active,
+      schedulerActive: nativeStatus.active ?? undefined,
       status: "started",
     }).pipe(Effect.ignore);
   }).pipe(Effect.catch(() => Effect.void));
@@ -2235,7 +2350,7 @@ function serviceRepairCanInstallScheduler(input: {
   backend: ServiceBackend;
   deferred?: boolean | undefined;
 }): boolean {
-  return !(input.backend === "launchd" && input.deferred === true);
+  return input.backend !== "manual" && !(input.backend === "launchd" && input.deferred === true);
 }
 
 /**
@@ -2512,7 +2627,7 @@ function writeServiceRepairCheckIn(paths: ServicePaths, report: ServiceRepairRep
       error: report.status === "failure" ? report.error : undefined,
       reloadRequired: serviceReloadRequired(metadata, state),
       ...serviceRunnerCheckIn(metadata),
-      schedulerActive: nativeStatus.active,
+      schedulerActive: nativeStatus.active ?? undefined,
       status: report.status === "failure" ? "failure" : "success",
       ...serviceRepairCheckIn(report),
     }).pipe(Effect.ignore);
@@ -2529,14 +2644,44 @@ function serviceRepairLogFields(state: ServiceState) {
   };
 }
 
+function systemdUnavailable(detail: string) {
+  return new ServiceBackendError({
+    detail,
+    hint: SYSTEMD_UNAVAILABLE_HINT,
+  });
+}
+
+// Probe the manager itself. An inactive timer is normal on a fresh install.
+function probeSystemd(run = runExecutable) {
+  return run("systemctl", ["--user", "show", "--property=Version"], { timeoutMs: 5000 }).pipe(
+    Effect.mapError((cause) =>
+      systemdUnavailable(
+        (cause as NodeJS.ErrnoException | null)?.code === "ENOENT"
+          ? "systemctl was not found"
+          : "could not reach the systemd user manager",
+      ),
+    ),
+  );
+}
+
 function readNativeSchedulerStatus(
   paths: ServicePaths,
 ): Effect.Effect<ServiceNativeSchedulerStatus, never> {
+  if (paths.backend === "manual") {
+    return Effect.succeed({
+      active: null,
+      command: null,
+      detail: "manual schedule managed externally",
+    });
+  }
   const invocation = nativeSchedulerStatusInvocation(paths);
 
   return Effect.tryPromise({
     try: async () => {
-      await execFilePromise(invocation.command, invocation.args, { windowsHide: true });
+      await execFilePromise(invocation.command, invocation.args, {
+        windowsHide: true,
+        timeout: SERVICE_COMMAND_TIMEOUT_MS,
+      });
 
       return {
         active: true,
@@ -2546,13 +2691,20 @@ function readNativeSchedulerStatus(
     },
     catch: (cause) => cause,
   }).pipe(
-    Effect.catch((cause) =>
-      Effect.succeed({
+    Effect.catch((cause) => {
+      const inactive = {
         active: false,
         command: invocation.description,
         detail: formatNativeSchedulerError(cause),
-      }),
-    ),
+      };
+      if (paths.backend !== "systemd") return Effect.succeed(inactive);
+      return probeSystemd().pipe(
+        Effect.match({
+          onSuccess: () => inactive,
+          onFailure: (error) => ({ ...inactive, detail: error.detail, unavailable: true }),
+        }),
+      );
+    }),
   );
 }
 
@@ -4551,20 +4703,31 @@ function formatScheduleTime(time: ScheduleTime): string {
   return `${String(time.hour).padStart(2, "0")}:${String(time.minute).padStart(2, "0")}`;
 }
 
-function scheduleDescription(): string {
+function scheduleDescription(backend?: ServiceBackend): string {
+  if (backend === "manual") {
+    return `managed externally (recommended every ${SERVICE_INTERVAL_MINUTES} minutes)`;
+  }
   return `syncs every ${SERVICE_INTERVAL_MINUTES} minutes`;
+}
+
+function manualServicePaths(paths: ServicePaths): ServicePaths {
+  return { ...paths, backend: "manual", definitionPath: null };
 }
 
 function servicePathsEffect(
   env: Record<string, string | undefined> = process.env,
   home = homedir(),
   platform = process.platform,
+  readMetadata = readServiceMetadata,
 ): Effect.Effect<ServicePaths, ServiceUnsupportedPlatformError> {
   const paths = servicePaths({ env, home, platform });
 
-  return paths === null
-    ? Effect.fail(new ServiceUnsupportedPlatformError({ platform }))
-    : Effect.succeed(paths);
+  if (paths === null) return Effect.fail(new ServiceUnsupportedPlatformError({ platform }));
+  if (paths.backend !== "systemd") return Effect.succeed(paths);
+  // Refresh, repair and the scheduled runner must all honor the stored choice.
+  return readMetadata(paths.metadataPath).pipe(
+    Effect.map((metadata) => (metadata?.backend === "manual" ? manualServicePaths(paths) : paths)),
+  );
 }
 
 function servicePaths({
@@ -5452,6 +5615,7 @@ function installNativeScheduler(
     run?: typeof runExecutable;
   } = {},
 ): Effect.Effect<void, unknown> {
+  if (paths.backend === "manual") return Effect.void;
   const run = runtime.run ?? runExecutable;
   const readOutput = runtime.readOutput ?? readExecutableOutput;
 
@@ -5756,6 +5920,7 @@ function encodeWindowsTaskXml(xml: string): Uint8Array {
 }
 
 function uninstallNativeScheduler(paths: ServicePaths): Effect.Effect<void, unknown> {
+  if (paths.backend === "manual") return Effect.void;
   if (paths.backend === "launchd") {
     return runExecutable("launchctl", ["bootout", launchdDomain(), paths.definitionPath!]).pipe(
       Effect.ignore,
@@ -6289,6 +6454,7 @@ function readServiceMetadata(path: string): Effect.Effect<ServiceMetadata | null
 }
 
 function isServiceInstalled(paths: ServicePaths): Effect.Effect<boolean, never> {
+  if (paths.backend === "manual") return fileExists(paths.wrapperPath);
   if (paths.backend === "windows-task-scheduler") {
     return fileExists(paths.metadataPath);
   }
@@ -6718,6 +6884,7 @@ export {
   windowsTaskNames,
   windowsTaskCreateArgs,
   writeServiceFiles,
+  ServiceBackendError,
   ServiceCommandNotFoundError,
   ServiceConfigDirUnsupportedError,
   ServiceDoctorProblemsError,

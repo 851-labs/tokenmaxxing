@@ -5,6 +5,16 @@ All notable changes to tokenmaxxing are documented here. Versions are anchored t
 
 ## Unreleased
 
+### Added
+
+- Linux users can run `tokenmaxxing service install --backend manual` to schedule the
+  sync wrapper with cron, runit or another scheduler ([#192](https://github.com/851-labs/tokenmaxxing/issues/192)).
+
+### Fixed
+
+- Linux service installation checks the systemd user manager before writing files.
+  Scheduled syncs skip scheduler repairs when systemd is unavailable or scheduling is manual.
+
 ## 0.7.10 - 2026-12-15
 
 ### Fixed

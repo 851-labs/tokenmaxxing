@@ -43,7 +43,9 @@ tokenmaxxing bootstrap
 ```
 
 `bootstrap` signs you in, syncs the usage already on your machine, optionally
-installs automatic syncing, and opens your public profile.
+installs automatic syncing, and opens your public profile. On Linux without
+a systemd user manager, decline automatic syncing during setup and follow
+[Linux without systemd](#linux-without-systemd).
 
 ## How it works
 
@@ -105,9 +107,10 @@ tokenmaxxing upgrade                       # Upgrade the CLI and refresh the ser
 tokenmaxxing logout                        # Revoke this device's CLI token
 ```
 
-The background service supports macOS, Linux, and Windows. It uses the global
-`tokenmaxxing` binary and keeps itself current through the package manager that
-installed the CLI when that package manager can be detected.
+The background service schedules a self-updating runner every five minutes
+with launchd on macOS, a systemd user timer on Linux, or Task Scheduler on
+Windows. Linux installs check that `systemctl --user` can reach the user
+manager before writing service files.
 
 Custom agent log roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DATA_DIR`,
 `GEMINI_DATA_DIR`, `COPILOT_HOME`, `COPILOT_OTEL_FILE_EXPORTER_PATH`,
@@ -120,6 +123,35 @@ your shell when you run `tokenmaxxing service install` or
 `tokenmaxxing service doctor` warns when they drift. Without `HERMES_HOME`, both
 `sync` and the service read the default Hermes root plus every named profile
 under `~/.hermes/profiles/`.
+
+### Linux without systemd
+
+Run `tokenmaxxing service install --backend manual` to install the wrapper and
+self-updating runner. If an earlier install left systemd units behind, run
+`tokenmaxxing service uninstall` first. Your login stays in place.
+
+Schedule the printed wrapper path every five minutes as the same user.
+For cron (including a cron daemon managed by OpenRC), add this line with
+`crontab -e`, adjusting the path if you use a custom config directory.
+
+```cron
+*/5 * * * * "$HOME/.config/tokenmaxxing/tokenmaxxing.sh"
+```
+
+For runit, put the following executable `run` file in a service directory
+watched by your user's `runsvdir`, such as `~/service/tokenmaxxing-sync/run`.
+After each sync, the process sleeps for five minutes before runit restarts it.
+
+```sh
+#!/bin/sh
+"$HOME/.config/tokenmaxxing/tokenmaxxing.sh" || true
+exec sleep 300
+```
+
+`service doctor` checks the wrapper and runner. Only your scheduler can tell
+you whether the job is enabled, so check the last successful sync with
+`tokenmaxxing service status`. Repair and upgrades preserve manual mode.
+Remove the external job yourself when uninstalling or switching back to systemd.
 
 ## Privacy
 
