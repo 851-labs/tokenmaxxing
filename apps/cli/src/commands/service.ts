@@ -1197,9 +1197,6 @@ function repairServiceProgram(options: ServiceRepairOptions = {}) {
     const currentState = (yield* readServiceState(paths.statePath)) ?? { version: 1 as const };
     const existingMetadata = yield* readServiceMetadata(paths.metadataPath);
     const initialNativeStatus = yield* readNativeSchedulerStatus(paths);
-    if (initialNativeStatus.unavailable) {
-      return yield* Effect.fail(systemdUnavailable(initialNativeStatus.detail));
-    }
     const reloadRequired = serviceReloadRequired(existingMetadata, currentState);
     const detectedReason =
       parseServiceRepairReason(options.reason) ??
@@ -1252,6 +1249,9 @@ function repairServiceProgram(options: ServiceRepairOptions = {}) {
       const newer = serviceNewerThanCli(existingMetadata);
       if (newer?.template !== undefined) {
         return yield* Effect.fail(new ServiceNewerThanCliError({ command: "repair", newer }));
+      }
+      if (initialNativeStatus.unavailable) {
+        return yield* Effect.fail(systemdUnavailable(initialNativeStatus.detail));
       }
 
       const updateLock = yield* acquireServiceUpdateLock(paths.updateLockPath, new Date()).pipe(

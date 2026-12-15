@@ -88,6 +88,7 @@ function makeSandbox() {
     "open",
     "pnpm",
     "schtasks",
+    "systemd-run",
     "systemctl",
     "xdg-open",
     "yarn",
@@ -404,7 +405,11 @@ describe.skipIf(process.platform === "win32").concurrent("CLI argv parsing", () 
       };
       expect(report).toMatchObject({ health: "fail", status: "ok" });
       expect(report.checks.find((check) => check.label === "scheduler")).toMatchObject({
-        fix: "install with tokenmaxxing service install",
+        // The sandbox's systemctl stub also fails the user manager probe.
+        fix:
+          process.platform === "linux"
+            ? expect.stringContaining("tokenmaxxing service install --backend manual")
+            : "install with tokenmaxxing service install",
         status: "fail",
       });
       expect(JSON.parse(run.stderr.split("\n")[0] ?? "")).toMatchObject({
@@ -483,6 +488,48 @@ describe.skipIf(process.platform === "win32").concurrent("CLI argv parsing", () 
         error: { code: "service_owned_elsewhere" },
         status: "error",
       });
+    },
+  );
+
+  it.runIf(process.platform === "linux")(
+    "reports an unreachable manager when repairing this config's systemd service",
+    { timeout: 30_000 },
+    async () => {
+      const run = await runCli(["service", "repair", "--json"], {
+        setup: (root) => {
+          writeFileSync(
+            join(root, "config", "service.json"),
+            JSON.stringify({ backend: "systemd" }),
+          );
+        },
+      });
+
+      expect(run.status).toBe(1);
+      expect(JSON.parse(run.stderr)).toMatchObject({
+        error: { code: "service_backend", hint: expect.stringContaining("--backend manual") },
+        status: "error",
+      });
+      expect(readdirSync(run.configDir)).toEqual(["service.json"]);
+    },
+  );
+
+  it.runIf(process.platform === "linux")(
+    "does not query systemd or schedule a repair when a manual wrapper run fails",
+    { timeout: 30_000 },
+    async () => {
+      const run = await runCli(["service", "run", "--scheduled"], {
+        setup: (root) => {
+          writeFileSync(
+            join(root, "config", "service.json"),
+            JSON.stringify({ backend: "manual", commandPath: join(root, "bin", "tokenmaxxing") }),
+          );
+        },
+      });
+
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain('"event":"service_run"');
+      expect(run.calls).toEqual([]);
+      expect(readServiceState(run)).not.toHaveProperty("lastRepairStatus");
     },
   );
 
