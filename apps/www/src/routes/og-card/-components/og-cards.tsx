@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import ember from "../../../../public/favicon.png?inline";
 import { supportedAgentSentenceList } from "../../../lib/agents";
 import { formatInteger, formatTokens, formatUsd } from "../../../lib/format";
 import type { ProfileOgData } from "../../../lib/og-data";
@@ -20,11 +21,12 @@ function OgCardFrame({ children }: { children: ReactNode }) {
     >
       <div aria-hidden="true" className="absolute bottom-0 left-14 top-0 z-10 w-px bg-border" />
       <div aria-hidden="true" className="absolute bottom-0 right-14 top-0 z-10 w-px bg-border" />
-      <div aria-hidden="true" className="absolute left-0 right-0 top-15 h-px bg-border" />
+      <div aria-hidden="true" className="absolute left-0 right-0 top-20 h-px bg-border" />
       <div aria-hidden="true" className="absolute left-14 right-14 top-50 h-px bg-border" />
       <div aria-hidden="true" className="absolute left-0 right-0 top-142.75 h-px bg-border" />
       <div className="mx-14 flex h-full flex-col">
-        <header className="flex h-15 shrink-0 items-center px-6">
+        <header className="flex h-20 shrink-0 items-center gap-3 px-6">
+          <img alt="" className="rounded-lg" height={48} src={ember} width={48} />
           <p className="text-3xl font-semibold">{SITE_NAME}</p>
         </header>
         {children}
@@ -47,7 +49,7 @@ function ProfileOgCard({ data }: { data: ProfileOgData }) {
 
   return (
     <OgCardFrame>
-      <header className="flex h-35 shrink-0 items-center gap-7 px-6">
+      <header className="flex h-30 shrink-0 items-center gap-7 px-6">
         <div className="flex min-w-0 items-center gap-5">
           {profile.user.avatarUrl === null ? (
             <div className="h-18 w-18 shrink-0 border border-border bg-muted" />
@@ -81,7 +83,7 @@ function ProfileOgCard({ data }: { data: ProfileOgData }) {
 function SiteOgCard() {
   return (
     <OgCardFrame>
-      <header className="flex h-35 shrink-0 items-center px-6">
+      <header className="flex h-30 shrink-0 items-center px-6">
         <h1 className="text-5xl font-semibold tracking-normal">
           {SITE_DESCRIPTION.replace(/\.$/, "")}
         </h1>

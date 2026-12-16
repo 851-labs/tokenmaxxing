@@ -1,4 +1,5 @@
 <div align="center">
+  <a href="https://tokenmaxxing.sh"><img src="apps/www/public/apple-touch-icon.png" width="96" height="96" alt="tokenmaxxing.sh"></a>
   <h1><b><a href="https://tokenmaxxing.sh">tokenmaxxing.sh</a></b></h1>
   <p>
     The best place to track token usage<br>
