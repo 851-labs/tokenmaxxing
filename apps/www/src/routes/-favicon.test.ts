@@ -8,14 +8,14 @@ import { makeProfileFaviconHandler } from "./favicon/{$login}[.]svg";
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 describe("default favicon route", () => {
-  it("renders the shared gradient without an avatar", async () => {
+  it("renders Ember without an avatar", async () => {
     const response = handleDefaultFaviconRequest();
     const svg = await response.text();
 
     expect(response.status).toBe(200);
     expect(response.headers.get("x-favicon-source")).toBe("default");
     expect(response.headers.get("content-type")).toContain("image/svg+xml");
-    expect(svg).toContain('id="gradient"');
+    expect(svg).toContain('id="ember"');
     expect(svg).not.toContain('id="avatar"');
   });
 });
@@ -53,7 +53,7 @@ describe("profile favicon route", () => {
     expect(new TextEncoder().encode(svg).byteLength).toBeLessThan(10_000);
   });
 
-  it("returns a short-lived gradient fallback when identity loading fails", async () => {
+  it("returns a short-lived Ember fallback when identity loading fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     onTestFinished(() => warn.mockRestore());
     const error = new Error("API unavailable");
@@ -71,7 +71,7 @@ describe("profile favicon route", () => {
     expect(response.headers.get("x-favicon-source")).toBe("fallback");
     expect(response.headers.get("x-favicon-fallback")).toBe("identity-load-failed");
     expect(response.headers.get("cache-control")).toContain("max-age=30");
-    expect(svg).toContain('id="gradient"');
+    expect(svg).toContain('id="ember"');
     expect(svg).not.toContain('id="avatar"');
     expect(warn).toHaveBeenCalledExactlyOnceWith("Profile favicon identity load failed", {
       error,
@@ -79,7 +79,7 @@ describe("profile favicon route", () => {
     });
   });
 
-  it("returns the gradient when an avatar redirects instead of following it", async () => {
+  it("returns Ember when an avatar redirects instead of following it", async () => {
     const fetchAvatar = vi.fn(
       async (_url: string, _init: RequestInit) => new Response(null, { status: 302 }),
     );
@@ -115,7 +115,7 @@ describe("profile favicon route", () => {
 
     expect(second.headers.get("x-favicon-source")).toBe("profile");
     expect(fetchAvatar).toHaveBeenCalledOnce();
-    expect(cache.keys()).toEqual(["https://tokenmaxxing.sh/favicon/pondorasti.svg?v=10"]);
+    expect(cache.keys()).toEqual(["https://tokenmaxxing.sh/favicon/pondorasti.svg?v=11"]);
   });
 
   it("checks visibility before serving a cached icon", async () => {
@@ -163,11 +163,11 @@ describe("profile favicon route", () => {
       loadIdentity: async () => ({ avatarUrl: null, login: "alex-dev" }),
     });
 
-    const response = await handler(routeContext("Alex", "?v=10"));
+    const response = await handler(routeContext("Alex", "?v=11"));
 
     expect(response.status).toBe(301);
     expect(response.headers.get("location")).toBe(
-      "https://tokenmaxxing.sh/favicon/alex-dev.svg?v=10",
+      "https://tokenmaxxing.sh/favicon/alex-dev.svg?v=11",
     );
     expect(response.headers.get("cache-control")).toBe(LOGIN_REDIRECT_CACHE_CONTROL);
     expect(cache.matches()).toBe(0);

@@ -14,7 +14,7 @@ describe("root metadata", () => {
     expect(linkHref(head.links, "icon")).toBeUndefined();
     expect(linkHref(head.links, "apple-touch-icon")).toBe("/apple-touch-icon.png");
     expect(faviconUrlFromMatches([{ routeId: "__root__" }])).toBe(DEFAULT_FAVICON_URL);
-    expect(DEFAULT_FAVICON_URL).toBe("/favicon.svg?v=10");
+    expect(DEFAULT_FAVICON_URL).toBe("/favicon.svg?v=11");
   });
 
   it("uses the site card, not any one user's profile, as the default OG image", () => {

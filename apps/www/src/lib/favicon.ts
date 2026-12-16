@@ -1,5 +1,5 @@
 const DEFAULT_APPLE_TOUCH_ICON_URL = "/apple-touch-icon.png";
-const FAVICON_LAYOUT_VERSION = "10";
+const FAVICON_LAYOUT_VERSION = "11";
 const DEFAULT_FAVICON_URL = `/favicon.svg?v=${FAVICON_LAYOUT_VERSION}`;
 const FAVICON_MIME_TYPE = "image/svg+xml";
 

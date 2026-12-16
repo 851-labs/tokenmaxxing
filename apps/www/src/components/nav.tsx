@@ -3,6 +3,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { Gear, SignOut, Star, User } from "@phosphor-icons/react/ssr";
 
 import { signOut } from "../lib/api";
+import { DEFAULT_FAVICON_URL } from "../lib/favicon";
 import { meQueryOptions } from "../lib/queries";
 import { GITHUB_URL } from "../lib/site";
 import { Avatar } from "./ui/avatar";
@@ -17,9 +18,19 @@ function Nav() {
     >
       {/* Phones drop the centered links, so the actions get their natural
           width instead of an equal share that would wrap "Log in". */}
-      <div className="mx-4 grid h-14 max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-x border-border px-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-x-0 lg:mx-auto">
-        <Link className="min-w-0 truncate text-sm font-semibold" to="/">
-          tokenmaxxing.sh
+      <div className="mx-4 grid h-14 max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-x border-border px-4 max-[360px]:gap-x-2 max-[360px]:px-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-x-0 lg:mx-auto">
+        <Link
+          className="flex min-w-0 items-center gap-2 text-sm font-semibold max-[360px]:gap-1"
+          to="/"
+        >
+          <img
+            alt=""
+            className="size-7 shrink-0 max-[360px]:size-6"
+            height={28}
+            src={DEFAULT_FAVICON_URL}
+            width={28}
+          />
+          <span className="truncate">tokenmaxxing.sh</span>
         </Link>
         <nav
           className="hidden items-baseline gap-6 justify-self-center sm:flex"
@@ -131,7 +142,7 @@ function GithubStarLink() {
     >
       <Star className="size-4" weight="bold" />
       {/* Icon-only on the narrowest phones, so the wordmark never truncates. */}
-      <span className="max-[360px]:sr-only">Star</span>
+      <span className="max-[384px]:sr-only">Star</span>
     </a>
   );
 }
