@@ -10,7 +10,7 @@ import {
   avatarFetchUrl,
   buildFaviconSvg,
   FAVICON_LAYOUT,
-  GRADIENT_CLIP_PATH,
+  TILE_CLIP_PATH,
   MAX_AVATAR_BYTES,
   responseImageDataUrl,
 } from "./favicon-svg";
@@ -18,31 +18,29 @@ import {
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 describe("favicon layout", () => {
-  it("fills the canvas with the gradient and anchors the avatar to the bottom-right corner", () => {
-    const { avatar, canvasSize, gradient } = FAVICON_LAYOUT;
+  it("anchors the avatar to the bottom-right corner", () => {
+    const { avatar, canvasSize, tile } = FAVICON_LAYOUT;
 
     expect(avatar.x + avatar.size).toBe(canvasSize);
     expect(avatar.y + avatar.size).toBe(canvasSize);
-    expect(GRADIENT_CLIP_PATH).toContain(
+    expect(TILE_CLIP_PATH).toContain(
       `A${avatar.size / 2 + avatar.notchGap} ${avatar.size / 2 + avatar.notchGap}`,
     );
-    expect(gradient.x + gradient.size / 2).toBe(canvasSize / 2);
-    expect(gradient.y + gradient.size / 2).toBe(canvasSize / 2);
-    expect(gradient.size).toBe(64);
-    expect(gradient.radius).toBe(8);
+    expect(tile.radius).toBe(8);
   });
 
-  it("uses the same full-size gradient geometry with and without a profile image", () => {
+  it("embeds Ember at full size by default and fits it above the profile avatar", () => {
     const defaultSvg = buildFaviconSvg(null);
     const profileSvg = buildFaviconSvg("data:image/png;base64,iVBORw0KGgo=");
-    const gradientGeometry = `x="${FAVICON_LAYOUT.gradient.x}" y="${FAVICON_LAYOUT.gradient.y}" width="${FAVICON_LAYOUT.gradient.size}" height="${FAVICON_LAYOUT.gradient.size}"`;
 
-    expect(defaultSvg).toContain(gradientGeometry);
-    expect(profileSvg).toContain(gradientGeometry);
+    expect(defaultSvg).toContain('<image id="ember" href="data:image/png;base64,iVBOR');
+    expect(profileSvg).toContain('<image id="ember" href="data:image/png;base64,iVBOR');
+    expect(defaultSvg).toContain('width="64" height="64"/>');
+    expect(profileSvg).toContain('width="36" height="36"/>');
     expect(defaultSvg).not.toContain('id="avatar"');
-    expect(defaultSvg).toContain(`rx="${FAVICON_LAYOUT.gradient.radius}"`);
+    expect(defaultSvg).toContain(`rx="${FAVICON_LAYOUT.tile.radius}"`);
     expect(profileSvg).toContain('id="avatar"');
-    expect(profileSvg).toContain(`<path d="${GRADIENT_CLIP_PATH}"/>`);
+    expect(profileSvg).toContain(`<path d="${TILE_CLIP_PATH}"/>`);
     expect(profileSvg).not.toContain("<mask");
   });
 });
@@ -54,7 +52,7 @@ describe("favicon URLs", () => {
         avatarUrl: "https://avatars.githubusercontent.com/u/1?v=4",
         login: "alex test",
       }),
-    ).toBe("/favicon/alex%20test.svg?v=10");
+    ).toBe("/favicon/alex%20test.svg?v=11");
   });
 
   it("selects exactly one favicon from the active route data", () => {
@@ -73,12 +71,12 @@ describe("favicon URLs", () => {
           routeId: "/$user",
         },
       ]),
-    ).toBe("/favicon/pondorasti.svg?v=10");
+    ).toBe("/favicon/pondorasti.svg?v=11");
     expect(faviconUrlFromMatches([{ routeId: "__root__" }])).toBe(DEFAULT_FAVICON_URL);
   });
 
-  it("describes the root asset as PNG and composites as SVG", () => {
-    expect(DEFAULT_FAVICON_URL).toBe("/favicon.svg?v=10");
+  it("serves the default icon as SVG", () => {
+    expect(DEFAULT_FAVICON_URL).toBe("/favicon.svg?v=11");
     expect(FAVICON_MIME_TYPE).toBe("image/svg+xml");
   });
 });
