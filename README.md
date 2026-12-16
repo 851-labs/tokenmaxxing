@@ -203,3 +203,5 @@ If you like tokenmaxxing, please consider giving the project a star.
 ## License
 
 This project is released under the [MIT License](LICENSE).
+
+[![tokenmaxxing.sh](docs/ember-banner.jpg)](https://tokenmaxxing.sh)
