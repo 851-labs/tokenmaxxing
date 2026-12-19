@@ -10,6 +10,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { Footer } from "../components/footer";
 import { Nav } from "../components/nav";
 import { NotFoundPage } from "../components/not-found";
+import { WrappedHomeEntry } from "../components/wrapped/wrapped-home-entry";
 import { cn } from "../lib/cn";
 import {
   DEFAULT_APPLE_TOUCH_ICON_URL,
@@ -100,6 +101,7 @@ function RootDocument() {
             Skip to content
           </a>
         )}
+        {pathname === "/" ? <WrappedHomeEntry /> : null}
         {isOgCard ? null : <Nav />}
         <main
           id="content"
