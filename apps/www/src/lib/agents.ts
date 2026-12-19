@@ -28,6 +28,7 @@ const SUPPORTED_AGENTS = [
   { label: "Droid", source: "droid" },
   { label: "Codebuff", source: "codebuff" },
   { label: "OpenClaw", source: "openclaw" },
+  { label: "MythosCode", source: "mythoscode" },
 ] as const satisfies readonly SupportedAgent[];
 
 type SupportedAgentSource = (typeof SUPPORTED_AGENTS)[number]["source"];

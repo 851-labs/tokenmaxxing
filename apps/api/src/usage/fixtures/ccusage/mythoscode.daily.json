@@ -1,0 +1,52 @@
+{
+  "daily": [
+    {
+      "cacheCreationTokens": 1200,
+      "cacheReadTokens": 22000,
+      "date": "2026-09-10",
+      "inputTokens": 4200,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 1200,
+          "cacheReadTokens": 18000,
+          "cost": 0,
+          "inputTokens": 2400,
+          "modelName": "anthropic/claude-sonnet-5",
+          "outputTokens": 650
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 4000,
+          "cost": 0,
+          "inputTokens": 1800,
+          "modelName": "google/gemini-4-hydrogen",
+          "outputTokens": 420
+        }
+      ],
+      "modelsUsed": ["anthropic/claude-sonnet-5", "google/gemini-4-hydrogen"],
+      "outputTokens": 1070,
+      "totalCost": 0,
+      "totalTokens": 28470
+    },
+    {
+      "cacheCreationTokens": 800,
+      "cacheReadTokens": 12000,
+      "date": "2026-09-11",
+      "inputTokens": 1500,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 800,
+          "cacheReadTokens": 12000,
+          "cost": 0,
+          "inputTokens": 1500,
+          "modelName": "anthropic/claude-sonnet-5",
+          "outputTokens": 500
+        }
+      ],
+      "modelsUsed": ["anthropic/claude-sonnet-5"],
+      "outputTokens": 500,
+      "totalCost": 0,
+      "totalTokens": 14800
+    }
+  ]
+}

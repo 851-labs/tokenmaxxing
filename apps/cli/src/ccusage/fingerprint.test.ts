@@ -391,6 +391,20 @@ describe("fingerprintSource for the newer ccusage sources", () => {
     expect((await digest("openclaw"))?.digest).not.toBe(before?.digest);
   });
 
+  it("covers MythosCode's selected profile and ignores unrelated files", async () => {
+    await write(join(home, ".mythoscode", "agent", "sessions", "p", "default.jsonl"));
+    await write(join(home, ".mythoscode", "agent", "sessions", "notes.txt"), "scratch");
+    await write(
+      join(home, ".mythoscode", "profiles", "work", "agent", "sessions", "p", "work.jsonl"),
+    );
+
+    expect(await digest("mythoscode")).toMatchObject({ files: 1 });
+    expect(await digest("mythoscode", { MYTHOSCODE_PROFILE: "work" })).toMatchObject({ files: 1 });
+    expect(await digest("mythoscode", { MYTHOSCODE_PROFILE: "INVALID" })).toMatchObject({
+      files: 0,
+    });
+  });
+
   it("fingerprints every supported source when no ccusage config redirects it", async () => {
     for (const source of USAGE_SOURCES) {
       expect(await digest(source)).not.toBeNull();

@@ -372,7 +372,7 @@ describe.skipIf(process.platform === "win32").concurrent("CLI argv parsing", () 
     });
   });
 
-  it("exits non-zero when every source fails", { timeout: 30_000 }, async () => {
+  it("exits non-zero when every ccusage-backed source fails", { timeout: 30_000 }, async () => {
     const run = await runCli(["sync", "--dry-run"], {
       ccusage: "fail",
       setup: (root) => {
@@ -384,7 +384,7 @@ describe.skipIf(process.platform === "win32").concurrent("CLI argv parsing", () 
 
     expect(run.status).toBe(1);
     expect(run.stdout).toMatch(/^claude +failed/m);
-    // Only claude has logs; the other 18 agents failed too but are counted.
+    // Only claude has logs; the other 18 ccusage-backed agents failed too but are counted.
     expect(run.stderr).toContain(
       "error: no usage synced; ccusage failed for claude and 18 agents without logs\nclaude and 18 agents without logs: ccusage command failed: fake ccusage failure",
     );

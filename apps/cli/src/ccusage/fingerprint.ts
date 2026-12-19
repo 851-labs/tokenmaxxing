@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 
 import type { UsageSource } from "@tokenmaxxing/api-contract";
 
-import { ccusageSourceEnv } from "./source-env";
+import { ccusageSourceEnv, mythoscodeSessionDirs } from "./source-env";
 
 /**
  * Cheap change detection for a source's agent logs, so a scheduled sync can
@@ -213,6 +213,10 @@ async function sourceLogRoots(
         ...(splitPaths(env.PI_AGENT_DIR) ?? []).map((path) => tree(path, ["jsonl"])),
         ...configFiles,
       ];
+    case "mythoscode":
+      return (await mythoscodeSessionDirs(env, process.platform, undefined, home)).map((path) =>
+        tree(path, ["jsonl"]),
+      );
   }
 }
 

@@ -45,6 +45,7 @@ const CCUSAGE_FIXTURE_SOURCES = [
   "droid",
   "codebuff",
   "openclaw",
+  "mythoscode",
 ] as const satisfies readonly UsageSource[];
 
 type CcusageFixtureSource = (typeof CCUSAGE_FIXTURE_SOURCES)[number];
@@ -55,8 +56,14 @@ function ccusageDailyFixture(source: CcusageFixtureSource): CcusageFixtureReport
   return JSON.parse(readFileSync(path, "utf8")) as CcusageFixtureReport;
 }
 
-/** The command the CLI records for a source: OMP runs the `pi` subcommand. */
+/**
+ * The command the CLI records for a source: OMP runs the `pi` subcommand and
+ * MythosCode uses its native collector.
+ */
 function ccusageDailyCommand(source: CcusageFixtureSource): string[] {
+  if (source === "mythoscode") {
+    return ["mythoscode", "daily", "--json"];
+  }
   const subcommand = source === "omp" ? "pi" : source;
   return ["ccusage@^20.0.22", subcommand, "daily", "--json", "--breakdown", "--mode", "calculate"];
 }

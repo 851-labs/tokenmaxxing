@@ -632,7 +632,7 @@ describe("ingest boundary", () => {
     expect(await response.json()).toMatchObject({ received: 1, upserted: 1 });
   });
 
-  it("accepts every ccusage-backed source in one upload", async () => {
+  it("accepts every supported source in one upload", async () => {
     usageRepository.upsertChunk.mockClear();
     usageRepository.upsertSourceStats.mockClear();
     // The app clock is 2026-06-21; move the captured days before it.

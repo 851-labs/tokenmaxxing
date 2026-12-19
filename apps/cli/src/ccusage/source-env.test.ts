@@ -11,6 +11,7 @@ import {
   discoverCodexHomes,
   discoverHermesHomes,
   ompSessionDirs,
+  mythoscodeSessionDirs,
 } from "./source-env";
 
 /** In-memory Windows filesystem: `files` and `dirs` are canonical paths. */
@@ -521,6 +522,128 @@ describe("ompSessionDirs (Windows)", () => {
     await expect(ompSessionDirs({ USERPROFILE: "C:\\Users\\100%" }, "win32", fs)).resolves.toEqual(
       [],
     );
+  });
+});
+
+describe("mythoscodeSessionDirs (host paths)", () => {
+  let home: string;
+  const platform = process.platform;
+  const homeEnv = () => (platform === "win32" ? { USERPROFILE: home } : { HOME: home });
+
+  beforeEach(async () => {
+    home = await realpath(await mkdtemp(join(tmpdir(), "tokenmaxxing-mythoscode-")));
+  });
+
+  afterEach(async () => {
+    await rm(home, { force: true, recursive: true });
+  });
+
+  const sessions = (...segments: string[]) => join(home, ...segments, "sessions");
+
+  it("resolves the default agent directory and an optional PI_CONFIG_DIR", async () => {
+    await expect(mythoscodeSessionDirs(homeEnv(), platform)).resolves.toEqual([
+      sessions(".mythoscode", "agent"),
+    ]);
+    await expect(
+      mythoscodeSessionDirs({ ...homeEnv(), PI_CONFIG_DIR: ".mythoscode-work" }, platform),
+    ).resolves.toEqual([sessions(".mythoscode-work", "agent")]);
+  });
+
+  it("uses the first defined profile and trims it", async () => {
+    await expect(
+      mythoscodeSessionDirs(
+        {
+          ...homeEnv(),
+          OMP_PROFILE: "omp",
+          MYTHOSCODE_PROFILE: "mythos",
+          PI_PROFILE: "pi",
+        },
+        platform,
+      ),
+    ).resolves.toEqual([sessions(".mythoscode", "profiles", "omp", "agent")]);
+    await expect(
+      mythoscodeSessionDirs(
+        { ...homeEnv(), OMP_PROFILE: "", MYTHOSCODE_PROFILE: "mythos", PI_PROFILE: "pi" },
+        platform,
+      ),
+    ).resolves.toEqual([sessions(".mythoscode", "agent")]);
+    await expect(
+      mythoscodeSessionDirs(
+        { ...homeEnv(), MYTHOSCODE_PROFILE: " work ", PI_PROFILE: "pi" },
+        platform,
+      ),
+    ).resolves.toEqual([sessions(".mythoscode", "profiles", "work", "agent")]);
+    await expect(
+      mythoscodeSessionDirs({ ...homeEnv(), MYTHOSCODE_PROFILE: "default" }, platform),
+    ).resolves.toEqual([sessions(".mythoscode", "agent")]);
+  });
+
+  it("lets a profile win over PI_CODING_AGENT_DIR and otherwise honors it", async () => {
+    const custom = join(home, "custom-agent");
+    await expect(
+      mythoscodeSessionDirs(
+        {
+          ...homeEnv(),
+          MYTHOSCODE_PROFILE: "work",
+          PI_CODING_AGENT_DIR: custom,
+        },
+        platform,
+      ),
+    ).resolves.toEqual([sessions(".mythoscode", "profiles", "work", "agent")]);
+    await expect(
+      mythoscodeSessionDirs({ ...homeEnv(), PI_CODING_AGENT_DIR: custom }, platform),
+    ).resolves.toEqual([join(custom, "sessions")]);
+    await expect(
+      mythoscodeSessionDirs({ ...homeEnv(), PI_CODING_AGENT_DIR: "  " }, platform),
+    ).resolves.toEqual([sessions(".mythoscode", "agent")]);
+  });
+
+  it.each(["UPPER", "bad/name", "..", ".", "trailing.", "CON", "nul.txt", "a".repeat(65)])(
+    "returns no roots for invalid profile %s instead of falling back to default logs",
+    async (profile) => {
+      await expect(
+        mythoscodeSessionDirs({ ...homeEnv(), MYTHOSCODE_PROFILE: profile }, platform),
+      ).resolves.toEqual([]);
+    },
+  );
+
+  it.skipIf(platform === "win32")("canonicalizes a symlinked sessions directory", async () => {
+    const target = join(home, "real-sessions");
+    await mkdir(target, { recursive: true });
+    await mkdir(join(home, ".mythoscode", "agent"), { recursive: true });
+    await symlink(target, join(home, ".mythoscode", "agent", "sessions"));
+
+    await expect(mythoscodeSessionDirs(homeEnv(), platform)).resolves.toEqual([target]);
+  });
+});
+
+describe("mythoscodeSessionDirs (Windows)", () => {
+  it("uses USERPROFILE and Windows path rules", async () => {
+    const fs = fakeWindowsFs({
+      dirs: {
+        "C:\\Users\\alex\\.mythoscode\\agent\\sessions": [],
+        "C:\\Users\\alex\\.mythoscode\\profiles\\work\\agent\\sessions": [],
+      },
+      files: [],
+    });
+
+    await expect(
+      mythoscodeSessionDirs({ USERPROFILE: "C:\\Users\\alex" }, "win32", fs),
+    ).resolves.toEqual(["C:\\Users\\alex\\.mythoscode\\agent\\sessions"]);
+    await expect(
+      mythoscodeSessionDirs(
+        { USERPROFILE: "C:\\Users\\alex", MYTHOSCODE_PROFILE: "work" },
+        "win32",
+        fs,
+      ),
+    ).resolves.toEqual(["C:\\Users\\alex\\.mythoscode\\profiles\\work\\agent\\sessions"]);
+    await expect(
+      mythoscodeSessionDirs(
+        { USERPROFILE: "C:\\Users\\alex", PI_CODING_AGENT_DIR: "D:\\agent data" },
+        "win32",
+        fs,
+      ),
+    ).resolves.toEqual(["D:\\agent data\\sessions"]);
   });
 });
 

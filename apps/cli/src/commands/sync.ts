@@ -142,7 +142,7 @@ interface SyncSourcesFailure {
   /**
    * Failed sources with no logs on this machine (`sourcesWithoutLogs`). A
    * broken ccusage fails every agent, so the message counts these instead of
-   * naming all 18 next to the few that have usage.
+   * naming all 19 next to the few that have usage.
    */
   readonly withoutLogs?: readonly UsageSource[] | undefined;
 }
@@ -163,6 +163,17 @@ function describeSyncSourcesFailure({
   lines: string[];
 } {
   const sources = failures.map((failure) => failure.source);
+  const hasNativeSource = sources.some((source) => source === "mythoscode");
+  const nativeOnly = hasNativeSource && sources.every((source) => source === "mythoscode");
+  const collection = nativeOnly
+    ? "MythosCode source collection"
+    : hasNativeSource
+      ? "source collection"
+      : "ccusage";
+  const nativeHint =
+    "check that each agent's session logs are readable, then run tokenmaxxing sync again";
+  const mixedHint =
+    "check that MythosCode's session logs are readable and ccusage runs for the other agents, then run tokenmaxxing sync again";
   const withoutLogs = new Set(without);
   const named = (failed: readonly UsageSource[]) => {
     const listed = failed.filter((source) => !withoutLogs.has(source));
@@ -184,7 +195,7 @@ function describeSyncSourcesFailure({
   // missing too.
   const missing = `neither bun nor ${platform === "win32" ? "npx.cmd" : "npx"} is on PATH`;
   // Neither `bun x` nor the `npx` fallback exists: nothing else can help.
-  if (failures.every((failure) => failure.issue.code === "command_not_found")) {
+  if (!hasNativeSource && failures.every((failure) => failure.issue.code === "command_not_found")) {
     return {
       hint: "install Bun (https://bun.sh) or Node.js (https://nodejs.org), then run tokenmaxxing sync again",
       lines: [`no usage synced; could not run ccusage for ${named(sources)}: ${missing}`],
@@ -203,9 +214,13 @@ function describeSyncSourcesFailure({
     reasons.set(reason, [...(reasons.get(reason) ?? []), source]);
   }
   return {
-    hint: `check that ccusage runs for ${sources.length > 1 ? "these agents" : "this agent"}, then run tokenmaxxing sync again`,
+    hint: nativeOnly
+      ? nativeHint
+      : hasNativeSource
+        ? mixedHint
+        : `check that ccusage runs for ${sources.length > 1 ? "these agents" : "this agent"}, then run tokenmaxxing sync again`,
     lines: [
-      `no usage synced; ccusage failed for ${named(sources)}`,
+      `no usage synced; ${collection} failed for ${named(sources)}`,
       ...[...reasons].map(([reason, failed]) => `${named(failed)}: ${reason}`),
       ...(deferred > 0
         ? [`skipped ${deferred} more source${deferred === 1 ? "" : "s"} until the next run`]
@@ -280,9 +295,9 @@ interface SyncProgramOptions extends SyncOptions {
 
 /**
  * Bounds on how long a (scheduled) sync spends in ccusage. A hanging ccusage
- * (npx stuck on the network, say) hangs for every source, so waiting out each
- * source's own timeout kept a full run of 18 sources going for 54 minutes.
- * Sources these bounds skip are left to the next run.
+ * (npx stuck on the network, say) hangs for every ccusage-backed source, so
+ * waiting out each source's own timeout kept a full run going for over 50
+ * minutes. Sources these bounds skip are left to the next run.
  */
 interface SyncSourceLimits {
   /** Epoch ms after which no further source starts (`run_deadline`). */
@@ -322,8 +337,9 @@ type SyncSourceSummary = SourceSummary & { sessions: number | null };
 interface SyncSourceIssue {
   code: CcusageRunErrorCode;
   /**
-   * The end of ccusage's stderr (`stderrTail`); without any, how the runner ended (`ccusageRunDiagnostic`:
-   * `bun.cmd could not be started (EINVAL)`, `npx.cmd exited with code 1`).
+   * The end of the source's stderr (`stderrTail`), or a native collector's failure detail;
+   * without either, how the runner ended (`ccusageRunDiagnostic`: `bun.cmd could not be
+   * started (EINVAL)`, `npx.cmd exited with code 1`).
    */
   detail?: string | undefined;
   message: string;
@@ -785,15 +801,17 @@ function syncJsonPayload(result: SyncResult) {
 
 function syncSourceIssue(error: CcusageRunError): SyncSourceIssue {
   const message =
-    error.code === "command_not_found"
-      ? "ccusage command not found"
-      : error.code === "command_timed_out"
-        ? "ccusage command timed out"
-        : error.code === "command_failed"
-          ? "ccusage command failed"
-          : error.code === "invalid_json"
-            ? "ccusage returned invalid JSON"
-            : `ccusage returned an invalid ${error.report} report`;
+    error.source === "mythoscode"
+      ? "MythosCode source collection failed"
+      : error.code === "command_not_found"
+        ? "ccusage command not found"
+        : error.code === "command_timed_out"
+          ? "ccusage command timed out"
+          : error.code === "command_failed"
+            ? "ccusage command failed"
+            : error.code === "invalid_json"
+              ? "ccusage returned invalid JSON"
+              : `ccusage returned an invalid ${error.report} report`;
 
   const detail = error.stderr ?? ccusageRunDiagnostic(error);
   return {

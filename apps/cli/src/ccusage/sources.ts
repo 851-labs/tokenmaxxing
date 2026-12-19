@@ -1,10 +1,11 @@
 import { USAGE_SOURCES, type UsageSource } from "@tokenmaxxing/api-contract";
 
 /**
- * Per-source invocation strategy. Every supported agent maps to one focused
+ * Per-source invocation strategy. Shell-backed agents map to one focused
  * `ccusage <subcommand> daily` run; rows get tagged with `source` by the
  * aggregator. The unified `ccusage daily` is never used — it mixes agents
- * into untagged rows.
+ * into untagged rows. MythosCode bypasses ccusage and runs its native
+ * collector in `mythoscode.ts`.
  */
 
 /**
@@ -15,7 +16,7 @@ import { USAGE_SOURCES, type UsageSource } from "@tokenmaxxing/api-contract";
 const SUBCOMMAND_OVERRIDES: Partial<Record<UsageSource, string>> = { omp: "pi" };
 
 interface CcusageSource {
-  /** ccusage subcommand. */
+  /** ccusage subcommand; unused by sources with a native collector. */
   subcommand: string;
   /** The source tag stored server-side and shown on profiles. */
   source: UsageSource;

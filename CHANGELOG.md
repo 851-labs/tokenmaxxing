@@ -5,6 +5,12 @@ All notable changes to tokenmaxxing are documented here. Versions are anchored t
 
 ## Unreleased
 
+### Added
+
+- MythosCode usage syncs through a native collector. It counts assistant turns and
+  `model_usage` side calls that ccusage ignores, follows MythosCode's profile and agent
+  directory settings, and reports $0 cost because MythosCode records no dollar cost.
+
 ## 0.7.11 - 2026-12-15
 
 ### Added

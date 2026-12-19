@@ -50,10 +50,11 @@ a systemd user manager, decline automatic syncing during setup and follow
 
 ## How it works
 
-tokenmaxxing uses [ccusage](https://ccusage.com/) to read local coding-agent
-usage, turn it into daily token and API-equivalent spend totals, and sync those
-aggregates to your public profile. The leaderboard lets you compare spend or
-tokens over the last 7 days, 30 days, or all time.
+tokenmaxxing uses [ccusage](https://ccusage.com/) for coding-agent usage it
+supports, plus a native collector for MythosCode, to turn local logs into
+daily token and API-equivalent spend totals, then syncs those aggregates to
+your public profile. The leaderboard lets you compare spend or tokens over
+the last 7 days, 30 days, or all time.
 
 Sync is idempotent and profiles aggregate across devices, so you can run
 `tokenmaxxing bootstrap` on every machine and sync as often as you like.
@@ -79,6 +80,7 @@ Sync is idempotent and profiles aggregate across devices, so you can run
 - Droid
 - Codebuff
 - OpenClaw
+- MythosCode
 
 Agents stored outside their default location are found through the same
 environment variables ccusage reads (for example `CODEX_HOME`, `GROK_HOME`, or
@@ -90,6 +92,13 @@ Oh My Pi is read with ccusage's Pi parser, pointed at OMP's own sessions:
 following `PI_CONFIG_DIR` and an existing `$XDG_DATA_HOME/omp` like OMP does.
 Pi and Oh My Pi never count each other's sessions: OMP ignores `PI_AGENT_DIR`,
 and Pi skips any `PI_AGENT_DIR` entry that points at OMP's sessions.
+
+MythosCode is read by a native collector because ccusage ignores its side-call
+usage records. It counts assistant turns and `model_usage` side calls from
+`~/.mythoscode/agent/sessions`, following MythosCode's profile variables
+(`OMP_PROFILE`, `MYTHOSCODE_PROFILE`, `PI_PROFILE`), `PI_CONFIG_DIR`, and
+`PI_CODING_AGENT_DIR` rules. MythosCode does not report dollar cost, so its
+synced cost is $0.
 
 ## Usage
 
@@ -118,7 +127,8 @@ Custom agent log roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DATA_DIR`,
 `HERMES_HOME`, `PI_AGENT_DIR`, `GROK_HOME`, `ANTIGRAVITY_DATA_DIR`, `ZCODE_HOME`,
 `AMP_DATA_DIR`, `QWEN_DATA_DIR`, `KIMI_DATA_DIR`, `KILO_DATA_DIR`,
 `GOOSE_PATH_ROOT`, `DROID_SESSIONS_DIR`, `CODEBUFF_DATA_DIR`, `OPENCLAW_DIR`,
-`PI_CONFIG_DIR`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`) are captured from
+`PI_CONFIG_DIR`, `PI_CODING_AGENT_DIR`, `OMP_PROFILE`, `MYTHOSCODE_PROFILE`,
+`PI_PROFILE`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`) are captured from
 your shell when you run `tokenmaxxing service install` or
 `tokenmaxxing service repair`; rerun one of those after changing them, and
 `tokenmaxxing service doctor` warns when they drift. Without `HERMES_HOME`, both

@@ -26,6 +26,7 @@ const codex: CcusageSource = { source: "codex", subcommand: "codex" };
 const hermes: CcusageSource = { source: "hermes", subcommand: "hermes" };
 const pi: CcusageSource = { source: "pi", subcommand: "pi" };
 const omp: CcusageSource = { source: "omp", subcommand: "pi" };
+const mythoscode: CcusageSource = { source: "mythoscode", subcommand: "mythoscode" };
 
 function missingBun(source: string) {
   return new CcusageRunError({
@@ -125,6 +126,25 @@ describe("ccusage commands", () => {
       "--json",
       "--mode",
       "calculate",
+    ]);
+  });
+
+  it("records MythosCode's native commands without local paths", () => {
+    expect(dailyCcusageCommand(mythoscode)).toEqual(["mythoscode", "daily", "--json"]);
+    expect(sessionCcusageCommand(mythoscode)).toEqual(["mythoscode", "session", "--json"]);
+    expect(dailyCcusageCommand(mythoscode, { since: "2026-09-10" })).toEqual([
+      "mythoscode",
+      "daily",
+      "--json",
+      "--since",
+      "2026-09-10",
+    ]);
+    expect(sessionCcusageCommand(mythoscode, { since: "2026-09-10" })).toEqual([
+      "mythoscode",
+      "session",
+      "--json",
+      "--since",
+      "2026-09-10",
     ]);
   });
 });
@@ -910,6 +930,38 @@ describe("runCcusageDailyReport", () => {
     expect(error.code).toBe("invalid_report");
     expect(error.report).toBe("daily");
   });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "maps a native MythosCode failure to a typed, non-ccusage diagnostic",
+    async () => {
+      const home = await mkdtemp(join(tmpdir(), "tokenmaxxing-mythoscode-runner-"));
+      const sessions = join(home, ".mythoscode", "agent", "sessions");
+      await mkdir(sessions, { recursive: true });
+      await chmod(sessions, 0o000);
+      try {
+        const error = await ccusageErrorFor(
+          runCcusageDailyReport(mythoscode, {
+            exec: { env: { HOME: home }, platform: "linux" },
+          }),
+        );
+
+        expect(error).toMatchObject({
+          code: "command_failed",
+          report: "daily",
+          source: "mythoscode",
+        });
+        expect(error.cause).toMatchObject({
+          code: "collection_failed",
+          source: "mythoscode",
+        });
+        expect(error.stderr).toContain("MythosCode session logs");
+        expect(error.stderr).not.toContain("ccusage");
+      } finally {
+        await chmod(sessions, 0o755);
+        await rm(home, { force: true, recursive: true });
+      }
+    },
+  );
 });
 
 describe.skipIf(process.platform === "win32")("the real ccusage command runner", () => {

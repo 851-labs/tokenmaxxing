@@ -583,6 +583,18 @@ describe("capturedServiceEnv", () => {
   });
 });
 
+describe("capturedServiceEnv empty profile selectors", () => {
+  it("keeps an empty profile variable so the scheduled run still picks the default profile", () => {
+    expect(
+      capturedServiceEnv({ OMP_PROFILE: "", MYTHOSCODE_PROFILE: "work", PATH: "/usr/bin" }),
+    ).toEqual({
+      MYTHOSCODE_PROFILE: "work",
+      OMP_PROFILE: "",
+      PATH: "/usr/bin",
+    });
+  });
+});
+
 describe("capturedServiceEnv agent data directories", () => {
   it("carries every agent's custom data directory into scheduled syncs", () => {
     const agentDirs = {
@@ -599,8 +611,12 @@ describe("capturedServiceEnv agent data directories", () => {
       KIMI_DATA_DIR: "/data/kimi",
       OPENCLAW_DIR: "/data/openclaw",
       OPENCODE_DATA_DIR: "/data/opencode",
+      MYTHOSCODE_PROFILE: "work",
+      OMP_PROFILE: "omp",
       PI_AGENT_DIR: "/data/pi",
-      PI_CONFIG_DIR: ".omp-work",
+      PI_CODING_AGENT_DIR: "/data/mythoscode-agent",
+      PI_CONFIG_DIR: ".mythoscode-work",
+      PI_PROFILE: "pi",
       QWEN_DATA_DIR: "/data/qwen",
       XDG_CONFIG_HOME: "/data/xdg-config",
       XDG_DATA_HOME: "/data/xdg",

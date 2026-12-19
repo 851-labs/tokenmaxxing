@@ -2276,7 +2276,8 @@
                             "goose",
                             "droid",
                             "codebuff",
-                            "openclaw"
+                            "openclaw",
+                            "mythoscode"
                           ]
                         }
                       },
@@ -2323,7 +2324,8 @@
                                 "goose",
                                 "droid",
                                 "codebuff",
-                                "openclaw"
+                                "openclaw",
+                                "mythoscode"
                               ]
                             }
                           },
@@ -2568,7 +2570,8 @@
                                 "goose",
                                 "droid",
                                 "codebuff",
-                                "openclaw"
+                                "openclaw",
+                                "mythoscode"
                               ]
                             }
                           },

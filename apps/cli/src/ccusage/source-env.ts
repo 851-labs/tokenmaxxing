@@ -86,6 +86,73 @@ function ccusageSourceArgs(source: string, env: CcusageEnv): string[] | null {
 }
 
 /**
+ * MythosCode's session directory, resolved the way its CLI resolves its agent
+ * directory. `OMP_PROFILE`, `MYTHOSCODE_PROFILE` and `PI_PROFILE` are checked
+ * in that order, and the first defined value wins even when it is empty. A
+ * blank or `default` value means the default agent directory; a named profile
+ * selects `profiles/<name>/agent` and ignores `PI_CODING_AGENT_DIR`. Without a
+ * profile, a nonempty `PI_CODING_AGENT_DIR` replaces the default agent
+ * directory. An invalid profile yields no roots instead of falling back to
+ * the default logs, which would attribute another profile's usage to this one.
+ */
+async function mythoscodeSessionDirs(
+  env: CcusageEnv,
+  platform: NodeJS.Platform = process.platform,
+  fs: SourceDiscoveryFs = nodeSourceDiscoveryFs,
+  homeDir?: string,
+): Promise<string[]> {
+  const path = platform === "win32" ? win32 : posix;
+  const home =
+    homeDir ?? nonEmpty(platform === "win32" ? env["USERPROFILE"] : env["HOME"]) ?? homedir();
+  const configRoot = path.join(home, nonEmpty(env["PI_CONFIG_DIR"]) ?? ".mythoscode");
+  const profile = mythoscodeProfile(env);
+  if (profile.kind === "invalid") {
+    return [];
+  }
+
+  const agentDir =
+    profile.kind === "profile"
+      ? path.join(configRoot, "profiles", profile.name, "agent")
+      : (() => {
+          const configured = nonEmpty(env["PI_CODING_AGENT_DIR"]);
+          return configured === undefined
+            ? path.join(configRoot, "agent")
+            : path.resolve(configured);
+        })();
+
+  return [await canonicalPath(path.join(agentDir, "sessions"), platform, fs)];
+}
+
+type MythoscodeProfile = { kind: "none" } | { kind: "profile"; name: string } | { kind: "invalid" };
+
+const MYTHOSCODE_PROFILE_ENV_KEYS = ["OMP_PROFILE", "MYTHOSCODE_PROFILE", "PI_PROFILE"] as const;
+const MYTHOSCODE_PROFILE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const WINDOWS_DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?$/i;
+
+function mythoscodeProfile(env: CcusageEnv): MythoscodeProfile {
+  const key = MYTHOSCODE_PROFILE_ENV_KEYS.find((candidate) => env[candidate] !== undefined);
+  if (key === undefined) {
+    return { kind: "none" };
+  }
+
+  const name = (env[key] ?? "").trim();
+  if (name === "" || name === "default") {
+    return { kind: "none" };
+  }
+  if (
+    !MYTHOSCODE_PROFILE_PATTERN.test(name) ||
+    name === "." ||
+    name === ".." ||
+    name.endsWith(".") ||
+    WINDOWS_DEVICE_NAME.test(name)
+  ) {
+    return { kind: "invalid" };
+  }
+
+  return { kind: "profile", name };
+}
+
+/**
  * OMP's session directories, mirroring `@oh-my-pi/pi-utils/dirs`: the default
  * `~/.omp/agent/sessions` (always listed, so the result is only empty when no
  * path can be passed to ccusage) plus every named profile's
@@ -421,6 +488,7 @@ export {
   ccusageSourceEnv,
   discoverCodexHomes,
   discoverHermesHomes,
+  mythoscodeSessionDirs,
   ompSessionDirs,
 };
 

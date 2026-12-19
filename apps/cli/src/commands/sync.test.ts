@@ -1341,8 +1341,8 @@ describe("SyncSourcesFailedError", () => {
     );
   });
 
-  // A broken ccusage (node missing) fails all 18 agents; naming them all
-  // buried the two that have usage.
+  // A broken ccusage (node missing) fails every ccusage-backed agent; naming them all
+  // buried the few that have usage.
   it("names only the agents with logs and counts the rest", () => {
     const failed = issue("command_failed", "ccusage command failed");
     const failures = (["claude", "codex", "gemini", "amp"] as const).map((source) => ({
@@ -1447,6 +1447,53 @@ describe("SyncSourcesFailedError", () => {
     ]);
     // stderr, when there is any, still says it best.
     expect(syncSourceIssue(npxExit("npm error code E404")).detail).toBe("npm error code E404");
+  });
+
+  it("describes native MythosCode failures without ccusage wording", () => {
+    const nativeFailure = {
+      issue: syncSourceIssue(
+        new CcusageRunError({
+          cause: new Error("unreadable"),
+          code: "command_failed",
+          report: "daily",
+          source: "mythoscode",
+          stderr: "MythosCode session logs could not be read",
+        }),
+      ),
+      source: "mythoscode" as const,
+    };
+
+    expect(nativeFailure.issue).toEqual({
+      code: "command_failed",
+      detail: "MythosCode session logs could not be read",
+      message: "MythosCode source collection failed",
+      report: "daily",
+    });
+    expect(new SyncSourcesFailedError({ failures: [nativeFailure] }).message).toBe(
+      [
+        "error: no usage synced; MythosCode source collection failed for mythoscode",
+        "mythoscode: MythosCode source collection failed: MythosCode session logs could not be read",
+        "hint: check that each agent's session logs are readable, then run tokenmaxxing sync again",
+      ].join("\n"),
+    );
+    expect(new SyncSourcesFailedError({ failures: [nativeFailure] }).message).not.toMatch(
+      /ccusage/i,
+    );
+
+    const mixed = describeSyncSourcesFailure({
+      failures: [
+        nativeFailure,
+        { issue: issue("command_failed", "ccusage command failed"), source: "codex" },
+      ],
+    });
+    expect(mixed.lines).toEqual([
+      "no usage synced; source collection failed for mythoscode, codex",
+      "mythoscode: MythosCode source collection failed: MythosCode session logs could not be read",
+      "codex: ccusage command failed",
+    ]);
+    expect(mixed.hint).toBe(
+      "check that MythosCode's session logs are readable and ccusage runs for the other agents, then run tokenmaxxing sync again",
+    );
   });
 
   it("tells agents with logs from those without", async () => {

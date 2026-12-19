@@ -9,12 +9,18 @@ import { Data, Effect } from "effect";
 import type { CcusageDailyReport, CcusageSessionReport } from "./schema";
 import { decodeDailyReport, decodeSessionReport } from "./schema";
 import type { CcusageSource } from "./sources";
+import {
+  type MythoscodeRunError,
+  runMythoscodeDailyReport,
+  runMythoscodeSessionReport,
+} from "./mythoscode";
 import { type CcusageEnv, ccusageSourceArgs, ccusageSourceEnv } from "./source-env";
 
 /**
- * Shells out to `bun x ccusage@^20.1.3 <source> daily --json --breakdown`, falling back to
- * npx when bun is missing, cannot be started or does not take `bun x`. Runner and report
- * failures stay typed so the sync layer can distinguish them from valid empty reports.
+ * Shell-backed sources run `bun x ccusage@^20.1.3 <source> daily --json --breakdown`, falling
+ * back to npx when bun is missing, cannot be started or does not take `bun x`. MythosCode uses
+ * its native collector instead. Runner and report failures stay typed so the sync layer can
+ * distinguish them from valid empty reports.
  */
 
 // 20.0.33 reads Zstandard-compressed Codex rollouts (.jsonl.zst); 20.1.3 counts OpenCode Claude
@@ -130,6 +136,11 @@ function runCcusageDailyReport(
   source: CcusageSource,
   options: RunOptions = {},
 ): Effect.Effect<CcusageDailyReport, CcusageRunError> {
+  if (source.source === "mythoscode") {
+    return runMythoscodeDailyReport(options).pipe(
+      Effect.mapError((error) => mythoscodeRunError(error, "daily")),
+    );
+  }
   // calculate mode prices every token at current list rates ("API-equivalent
   // cost") — auto mode trusts pre-recorded costs, which subscription usage
   // records as $0 and would zero out codex/opencode on the leaderboard.
@@ -160,6 +171,11 @@ function runCcusageSessionReport(
   source: CcusageSource,
   options: RunOptions = {},
 ): Effect.Effect<CcusageSessionReport, CcusageRunError> {
+  if (source.source === "mythoscode") {
+    return runMythoscodeSessionReport(options).pipe(
+      Effect.mapError((error) => mythoscodeRunError(error, "session")),
+    );
+  }
   const args = sessionCcusageArgs(source, options);
 
   return execCcusage(args, source.source, "session", options.exec).pipe(
@@ -187,13 +203,39 @@ function decodeCcusageJson(stdout: string, source: string, report: CcusageReport
   });
 }
 
+function mythoscodeRunError(error: MythoscodeRunError, report: CcusageReportKind): CcusageRunError {
+  return new CcusageRunError({
+    cause: error,
+    code: "command_failed",
+    report,
+    source: "mythoscode",
+    stderr: error.detail,
+  });
+}
+
 // The recorded (and uploaded) command leaves out the arguments
 // `ccusageSourceArgs` adds at run time: those are local paths.
 function dailyCcusageCommand(source: CcusageSource, options: RunOptions = {}): string[] {
+  if (source.source === "mythoscode") {
+    return [
+      "mythoscode",
+      "daily",
+      "--json",
+      ...(options.since === undefined ? [] : ["--since", options.since]),
+    ];
+  }
   return [CCUSAGE_SPEC, ...dailyCcusageArgs(source, options)];
 }
 
 function sessionCcusageCommand(source: CcusageSource, options: RunOptions = {}): string[] {
+  if (source.source === "mythoscode") {
+    return [
+      "mythoscode",
+      "session",
+      "--json",
+      ...(options.since === undefined ? [] : ["--since", options.since]),
+    ];
+  }
   return [CCUSAGE_SPEC, ...sessionCcusageArgs(source, options)];
 }
 

@@ -6102,16 +6102,22 @@ const SERVICE_SOURCE_ROOT_ENV_KEYS = [
   "DROID_SESSIONS_DIR",
   "CODEBUFF_DATA_DIR",
   "OPENCLAW_DIR",
-  // Oh My Pi's config root name (default `.omp`); `XDG_DATA_HOME` can hold
-  // OMP's and OpenCode's data instead, and without `CLAUDE_CONFIG_DIR` ccusage
-  // reads Claude's projects from `$XDG_CONFIG_HOME/claude` too.
+  // Pi config root (default `.pi`); MythosCode reads the same variable
+  // (default `.mythoscode`), and without `CLAUDE_CONFIG_DIR` ccusage reads
+  // Claude's projects from `$XDG_CONFIG_HOME/claude` too.
   "PI_CONFIG_DIR",
+  "PI_CODING_AGENT_DIR",
+  "OMP_PROFILE",
+  "MYTHOSCODE_PROFILE",
+  "PI_PROFILE",
   "XDG_DATA_HOME",
   "XDG_CONFIG_HOME",
 ] as const;
 
 // Environment the scheduled wrapper re-exports; PATH is always set (made
-// stable across shells, with a default) and empty or unset values are omitted.
+// stable across shells, with a default) and empty or unset values are omitted
+// except the profile selectors, where empty means "use the default profile"
+// and must survive into the scheduled run.
 const SERVICE_ENV_KEYS = [
   "HOME",
   "USERPROFILE",
@@ -6126,6 +6132,12 @@ const SERVICE_ENV_KEYS = [
   SERVICE_RECONCILE_WINDOW_ENV,
 ] as const;
 
+const SERVICE_EMPTY_ENV_KEYS: Readonly<Record<string, true>> = {
+  MYTHOSCODE_PROFILE: true,
+  OMP_PROFILE: true,
+  PI_PROFILE: true,
+};
+
 function capturedServiceEnv(
   env: Record<string, string | undefined> = process.env,
   platform: NodeJS.Platform = process.platform,
@@ -6139,7 +6151,7 @@ function capturedServiceEnv(
 
   for (const key of SERVICE_ENV_KEYS) {
     const value = env[key];
-    if (value !== undefined && value !== "") {
+    if (value !== undefined && (value !== "" || SERVICE_EMPTY_ENV_KEYS[key] === true)) {
       captured[key] = value;
     }
   }

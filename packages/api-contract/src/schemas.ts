@@ -309,6 +309,7 @@ const USAGE_SOURCES = [
   "droid",
   "codebuff",
   "openclaw",
+  "mythoscode",
 ] as const;
 
 const UsageSource = Schema.Literals(USAGE_SOURCES);

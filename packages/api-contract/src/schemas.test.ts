@@ -483,6 +483,7 @@ describe("usage input validation", () => {
       "droid",
       "codebuff",
       "openclaw",
+      "mythoscode",
     ]) {
       await expect(decodes(UsageDayInput, { ...validDay, source })).resolves.toMatchObject({
         source,
