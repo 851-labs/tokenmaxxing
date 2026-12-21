@@ -6,69 +6,59 @@ import { getSeriesLegendModels, type WrappedDailyPoint } from "../../lib/wrapped
 function WrappedDailyChart({ series }: { series: readonly WrappedDailyPoint[] }) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  const sampled = useMemo(() => {
-    const cap = 120;
-    if (series.length <= cap) {
-      return series;
-    }
-    const stride = series.length / cap;
-    return Array.from({ length: cap }, (_, i) => {
-      const idx = Math.min(series.length - 1, Math.floor(i * stride));
-      return series[idx]!;
-    });
-  }, [series]);
-
+  // Every active day must remain selectable, including the true peak.
   const maxUsd = useMemo(() => {
-    const raw = Math.max(...sampled.map((day) => day.totalUsd), 10);
+    const raw = Math.max(...series.map((day) => day.totalUsd), 10);
     const step = raw > 1000 ? 500 : raw > 500 ? 250 : raw > 100 ? 100 : 25;
     return Math.ceil(raw / step) * step;
-  }, [sampled]);
+  }, [series]);
 
   const peakIdx = useMemo(() => {
     let best = 0;
-    for (let idx = 1; idx < sampled.length; idx += 1) {
-      if ((sampled[idx]?.totalUsd ?? 0) > (sampled[best]?.totalUsd ?? 0)) {
+    for (let idx = 1; idx < series.length; idx += 1) {
+      if ((series[idx]?.totalUsd ?? 0) > (series[best]?.totalUsd ?? 0)) {
         best = idx;
       }
     }
     return best;
-  }, [sampled]);
+  }, [series]);
 
-  const legendModels = useMemo(() => getSeriesLegendModels(sampled).slice(0, 6), [sampled]);
+  const legendModels = useMemo(() => getSeriesLegendModels(series).slice(0, 6), [series]);
 
   const activeIdx = hoveredIdx ?? peakIdx;
-  const activeDay = sampled[activeIdx];
+  const activeDay = series[activeIdx];
 
   const width = 760;
   const height = 216;
-  const padLeft = 50;
+  const padLeft = 58;
   const padRight = 10;
   const padTop = 14;
   const padBottom = 26;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
-  const slot = sampled.length > 0 ? plotW / sampled.length : plotW;
-  const barW = Math.max(2.4, Math.min(12, slot * 0.68));
+  const slot = series.length > 0 ? plotW / series.length : plotW;
+  const barW = Math.min(24, slot * 0.82);
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1];
   const monthTicks = useMemo(() => {
     const seen = new Set<string>();
     const out: { label: string; x: number }[] = [];
-    sampled.forEach((day, idx) => {
+    series.forEach((day, idx) => {
       if (!seen.has(day.month)) {
         seen.add(day.month);
-        out.push({ label: day.month, x: padLeft + idx * slot });
+        const x = padLeft + (idx + 0.5) * slot;
+        if (x - (out.at(-1)?.x ?? 0) >= 36 && x <= width - 14) out.push({ label: day.month, x });
       }
     });
     return out;
-  }, [sampled, slot]);
+  }, [series, slot]);
 
-  if (sampled.length === 0) {
+  if (series.length === 0) {
     return null;
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3 wrap-anywhere">
       <div
         aria-live="polite"
         className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5 text-xs"
@@ -92,7 +82,7 @@ function WrappedDailyChart({ series }: { series: readonly WrappedDailyPoint[] })
           {(activeDay?.segments ?? []).slice(0, 3).map((seg) => (
             <span
               key={seg.model}
-              className="inline-flex items-center gap-1.5 text-xs text-white/65"
+              className="inline-flex min-w-0 items-center gap-1.5 text-xs text-white/65"
             >
               <span className="size-2 shrink-0" style={{ backgroundColor: seg.color }} />
               <span className="text-white">{seg.model}</span>
@@ -136,8 +126,8 @@ function WrappedDailyChart({ series }: { series: readonly WrappedDailyPoint[] })
           })}
 
           <line
-            x1={padLeft + activeIdx * slot + barW / 2}
-            x2={padLeft + activeIdx * slot + barW / 2}
+            x1={padLeft + (activeIdx + 0.5) * slot}
+            x2={padLeft + (activeIdx + 0.5) * slot}
             y1={padTop}
             y2={padTop + plotH}
             stroke="rgba(255,255,255,0.35)"
@@ -145,7 +135,7 @@ function WrappedDailyChart({ series }: { series: readonly WrappedDailyPoint[] })
             strokeDasharray="2 2"
           />
 
-          {sampled.map((day, idx) => {
+          {series.map((day, idx) => {
             const x = padLeft + idx * slot;
             const isActive = idx === activeIdx;
             const dimmed = hoveredIdx !== null && !isActive;
@@ -158,15 +148,15 @@ function WrappedDailyChart({ series }: { series: readonly WrappedDailyPoint[] })
                 onClick={() => setHoveredIdx(idx)}
                 className="cursor-crosshair"
               >
-                <rect x={x - 1} y={padTop} width={slot + 1} height={plotH} fill="transparent" />
+                <rect x={x} y={padTop} width={slot} height={plotH} fill="transparent" />
                 {day.segments.map((seg, sIdx) => {
-                  const segH = Math.max(1.5, (seg.usd / maxUsd) * plotH);
+                  const segH = (seg.usd / maxUsd) * plotH;
                   const y = yCursor - segH;
                   yCursor = y;
                   return (
                     <rect
                       key={`${day.date}-${sIdx}`}
-                      x={x}
+                      x={x + (slot - barW) / 2}
                       y={y}
                       width={barW}
                       height={segH}
@@ -184,6 +174,7 @@ function WrappedDailyChart({ series }: { series: readonly WrappedDailyPoint[] })
             <text
               key={m.label}
               x={m.x}
+              textAnchor="middle"
               y={height - 6}
               fill="rgba(255,255,255,0.5)"
               className="text-[10px]"
@@ -200,7 +191,7 @@ function WrappedDailyChart({ series }: { series: readonly WrappedDailyPoint[] })
           className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-white/10 pt-2.5 text-xs text-white/60"
         >
           {legendModels.map((entry) => (
-            <span key={entry.model} className="inline-flex items-center gap-1.5">
+            <span key={entry.model} className="inline-flex min-w-0 items-center gap-1.5">
               <span className="size-2 shrink-0" style={{ backgroundColor: entry.color }} />
               <span>{entry.model}</span>
             </span>

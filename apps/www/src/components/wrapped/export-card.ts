@@ -1,3 +1,4 @@
+import { avatarFetchUrl } from "../../lib/favicon-svg";
 import { DEFAULT_FAVICON_URL } from "../../lib/favicon";
 import { formatInteger, formatTokens, formatUsd } from "../../lib/format";
 import { SITE_NAME } from "../../lib/site";
@@ -38,17 +39,24 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    const timer = window.setTimeout(() => resolve(null), 2500);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(null);
+    };
     img.src = src;
   });
 }
 
-async function exportWrappedCardPng(
+async function renderWrappedCardPng(
   summary: WrappedSummary,
   finish: CardFinish,
   format: CardFormat,
-): Promise<void> {
+): Promise<Blob | null> {
   const width = format === "og" ? 1200 : 1080;
   const height = format === "og" ? 630 : format === "story" ? 1920 : 1080;
   const dpr = 2;
@@ -58,7 +66,7 @@ async function exportWrappedCardPng(
   canvas.height = height * dpr;
   const ctx = canvas.getContext("2d");
   if (ctx === null) {
-    return;
+    return null;
   }
 
   ctx.scale(dpr, dpr);
@@ -85,7 +93,11 @@ async function exportWrappedCardPng(
   line(0, headerH, width, headerH);
   line(0, height - footerH, width, height - footerH);
 
-  const icon = await loadImage(DEFAULT_FAVICON_URL);
+  const avatarUrl = summary.avatarUrl && avatarFetchUrl(summary.avatarUrl);
+  const [icon, avatar] = await Promise.all([
+    loadImage(DEFAULT_FAVICON_URL),
+    avatarUrl ? loadImage(avatarUrl) : null,
+  ]);
   if (icon !== null) {
     ctx.drawImage(icon, padX, (headerH - 32) / 2, 32, 32);
   }
@@ -109,7 +121,6 @@ async function exportWrappedCardPng(
   const avX = padX;
   const avY = contentTop + (identityH - avSize) / 2;
 
-  const avatar = summary.avatarUrl === null ? null : await loadImage(summary.avatarUrl);
   if (avatar !== null) {
     ctx.drawImage(avatar, avX, avY, avSize, avSize);
     ctx.strokeStyle = p.border;
@@ -139,12 +150,17 @@ async function exportWrappedCardPng(
 
   ctx.fillStyle = p.fg;
   ctx.font = `600 ${format === "og" ? 30 : 34}px "Geist Sans", system-ui, sans-serif`;
-  ctx.fillText(summary.login, avX + avSize + 20, avY + avSize / 2 - 9);
+  ctx.fillText(
+    summary.login,
+    avX + avSize + 20,
+    avY + avSize / 2 - 9,
+    width - 2 * padX - avSize - 20,
+  );
 
   const subtitle =
     summary.leaderboardRank === null
       ? `${summary.year}`
-      : `Rank #${formatInteger(summary.leaderboardRank)} · ${summary.year}`;
+      : `30-day rank #${formatInteger(summary.leaderboardRank)} · ${summary.year}`;
   ctx.fillStyle = p.muted;
   ctx.font = '500 14px "Geist Sans", system-ui, sans-serif';
   ctx.fillText(subtitle, avX + avSize + 20, avY + avSize / 2 + 18);
@@ -154,9 +170,12 @@ async function exportWrappedCardPng(
   const metrics = [
     { label: "TOTAL SPEND", value: formatUsd(summary.totalSpendUsd) },
     { label: "TOTAL TOKENS", value: formatTokens(summary.totalTokens) },
-    { label: "SESSIONS", value: formatInteger(summary.sessionCount) },
+    { label: "ALL-TIME SESSIONS", value: formatInteger(summary.lifetimeSessions) },
     { label: "TOP SPEND MODEL", value: topModelName },
-    { label: "LONGEST STREAK", value: `${summary.longestStreakDays} days` },
+    {
+      label: "LONGEST STREAK",
+      value: `${summary.longestStreakDays} ${summary.longestStreakDays === 1 ? "day" : "days"}`,
+    },
     { label: "ACTIVE DAYS", value: formatInteger(summary.activeDays) },
   ];
 
@@ -185,7 +204,7 @@ async function exportWrappedCardPng(
 
     ctx.fillStyle = p.fg;
     ctx.font = `600 ${format === "og" ? 28 : 34}px "Geist Sans", system-ui, sans-serif`;
-    ctx.fillText(metric.value, x + padX, y + 80);
+    ctx.fillText(metric.value, x + padX, y + 80, cellW - 2 * padX);
   }
 
   const afterGridY = gridTop + rows * cellH;
@@ -201,14 +220,15 @@ async function exportWrappedCardPng(
 
     const legendModels = getSeriesLegendModels(summary.dailySeries).slice(0, 5);
     const legendY = chartBottom - 22;
+    const legendWidth = (width - 2 * padX) / legendModels.length;
     let legendX = padX;
     for (const entry of legendModels) {
       ctx.fillStyle = entry.color;
       ctx.fillRect(legendX, legendY - 4, 8, 8);
       ctx.fillStyle = p.muted;
       ctx.font = '400 12px "Geist Sans", system-ui, sans-serif';
-      ctx.fillText(entry.model, legendX + 14, legendY);
-      legendX += ctx.measureText(entry.model).width + 32;
+      ctx.fillText(entry.model, legendX + 14, legendY, legendWidth - 28);
+      legendX += legendWidth;
     }
 
     const barAreaX = padX;
@@ -217,7 +237,7 @@ async function exportWrappedCardPng(
     const barAreaH = Math.max(24, legendY - 22 - barAreaTop);
     const maxUsd = Math.max(...summary.dailySeries.map((day) => day.totalUsd), 1);
     const step = barAreaW / summary.dailySeries.length;
-    const barW = Math.max(2, step * 0.72);
+    const barW = Math.min(40, step * 0.72);
 
     for (let idx = 0; idx < summary.dailySeries.length; idx += 1) {
       const day = summary.dailySeries[idx]!;
@@ -225,9 +245,9 @@ async function exportWrappedCardPng(
         continue;
       }
       let yCursor = barAreaTop + barAreaH;
-      const x = barAreaX + idx * step;
+      const x = barAreaX + idx * step + (step - barW) / 2;
       for (const seg of day.segments) {
-        const segH = Math.max(1.5, (seg.usd / maxUsd) * barAreaH);
+        const segH = (seg.usd / maxUsd) * barAreaH;
         ctx.fillStyle = seg.color;
         ctx.fillRect(x, yCursor - segH, barW, segH);
         yCursor -= segH;
@@ -243,18 +263,15 @@ async function exportWrappedCardPng(
     ctx.textAlign = "right";
     ctx.font = '400 13px "Geist Sans", system-ui, sans-serif';
     ctx.fillText(
-      `Rank #${formatInteger(summary.leaderboardRank)}`,
+      `30-day rank #${formatInteger(summary.leaderboardRank)}`,
       width - padX,
       height - footerH / 2,
     );
     ctx.textAlign = "left";
   }
 
-  const link = document.createElement("a");
-  link.download = `tokenmaxxing-wrapped-${summary.year}-${summary.login}-${finish}-${format}.png`;
-  link.href = canvas.toDataURL("image/png");
-  link.click();
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
-export { exportWrappedCardPng };
+export { renderWrappedCardPng };
 export type { CardFinish, CardFormat };

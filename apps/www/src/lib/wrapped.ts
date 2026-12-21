@@ -80,6 +80,7 @@ interface WrappedSummary {
     spendUsd: number;
   };
   dailySeries: WrappedDailyPoint[];
+  daysInYear: number;
   inputAndCacheTokens: number;
   leaderboardRank: number | null;
   login: string;
@@ -100,7 +101,7 @@ interface WrappedSummary {
     sharePct: number;
     spendUsd: number;
   };
-  sessionCount: number;
+  lifetimeSessions: number;
   totalSpendUsd: number;
   totalTokens: number;
   weekdaySpend: number[];
@@ -170,36 +171,16 @@ function longestStreakFromDates(sortedDates: readonly string[]): number {
 }
 
 /**
- * Resolves the target Wrapped year: explicit year if given, otherwise the
- * latest calendar year with recorded daily usage, or the current UTC year.
- */
-function resolveWrappedYear(daily: ProfileDailyResponse, preferredYear?: number): number {
-  if (preferredYear !== undefined) {
-    return preferredYear;
-  }
-  let latest = 0;
-  for (const row of daily.days) {
-    const year = Number(row.date.slice(0, 4));
-    if (year > latest) {
-      latest = year;
-    }
-  }
-
-  return latest > 0 ? latest : new Date().getUTCFullYear();
-}
-
-/**
  * Derives the complete Wrapped summary from real ProfileResponse +
  * ProfileDailyResponse (`groupBy=sourceModel`) payloads.
  */
 function buildWrappedSummary(
   profile: ProfileResponse,
   daily: ProfileDailyResponse,
-  preferredYear?: number,
+  year: number,
 ): WrappedSummary {
-  const year = resolveWrappedYear(daily, preferredYear);
   const yearPrefix = `${year}-`;
-  const rows = daily.days.filter((row) => row.date.startsWith(yearPrefix));
+  const rows = daily.days.filter((row) => row.date.startsWith(yearPrefix) && row.totalTokens > 0);
 
   let totalSpendUsd = 0;
   let totalTokens = 0;
@@ -254,7 +235,9 @@ function buildWrappedSummary(
     byDate.set(row.date, dayEntry);
   }
 
-  const sortedModels = [...byModel.entries()].sort((a, b) => b[1].spendUsd - a[1].spendUsd);
+  const sortedModels = [...byModel.entries()].sort(
+    (a, b) => b[1].spendUsd - a[1].spendUsd || b[1].totalTokens - a[1].totalTokens,
+  );
   const topModelNames = sortedModels.slice(0, 9).map(([name]) => name);
   const colorMap = assignModelColors([topModelNames]);
 
@@ -267,8 +250,7 @@ function buildWrappedSummary(
   }));
 
   const agents: WrappedAgentRow[] = [...byAgent.entries()]
-    .sort((a, b) => b[1].spendUsd - a[1].spendUsd)
-    .slice(0, 6)
+    .sort((a, b) => b[1].spendUsd - a[1].spendUsd || b[1].totalTokens - a[1].totalTokens)
     .map(([source, stats]) => ({
       activeDays: stats.dates.size,
       label: agentLabel(source),
@@ -335,8 +317,7 @@ function buildWrappedSummary(
     }
   }
 
-  const longestStreakDays =
-    sortedDates.length > 0 ? longestStreakFromDates(sortedDates) : profile.stats.longestStreakDays;
+  const longestStreakDays = longestStreakFromDates(sortedDates);
 
   return {
     activeDays: sortedDates.length,
@@ -348,6 +329,7 @@ function buildWrappedSummary(
       spendUsd: monthlySpend[busiestMonthIdx] ?? 0,
     },
     dailySeries,
+    daysInYear: dayNumber(`${year + 1}-01-01`) - dayNumber(`${year}-01-01`),
     inputAndCacheTokens: Math.max(0, totalTokens - outputTokens),
     leaderboardRank: profile.stats.leaderboardRank,
     login: profile.user.login,
@@ -362,7 +344,7 @@ function buildWrappedSummary(
       sharePct: totalSpendUsd > 0 ? ((weekdaySpend[peakWeekdayIdx] ?? 0) / totalSpendUsd) * 100 : 0,
       spendUsd: weekdaySpend[peakWeekdayIdx] ?? 0,
     },
-    sessionCount: profile.stats.sessionCount,
+    lifetimeSessions: profile.stats.sessionCount,
     totalSpendUsd,
     totalTokens,
     weekdaySpend,
@@ -397,7 +379,6 @@ export {
   getIdenticonGrid,
   getSeriesLegendModels,
   longestStreakFromDates,
-  resolveWrappedYear,
 };
 
 export type {

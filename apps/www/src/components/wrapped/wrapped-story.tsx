@@ -13,14 +13,15 @@ import { Link } from "@tanstack/react-router";
 import type { CSSProperties, HTMLAttributes, PointerEvent, KeyboardEvent } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard";
 import { DEFAULT_FAVICON_URL } from "../../lib/favicon";
 import { formatInteger, formatTokens, formatUsd } from "../../lib/format";
 import { profileDailyQueryOptions, profileQueryOptions } from "../../lib/queries";
 import { SITE_NAME, siteUrl } from "../../lib/site";
 import { buildWrappedSummary, type WrappedSummary } from "../../lib/wrapped";
 import { AGENT_ICONS } from "../../routes/(home)/-components/agent-icons";
-import { exportWrappedCardPng, type CardFinish, type CardFormat } from "./export-card";
-import { WrappedCard } from "./wrapped-card";
+import type { CardFinish, CardFormat } from "./export-card";
+import { WrappedCard, useWrappedImage } from "./wrapped-card";
 import { WrappedDailyChart } from "./wrapped-daily-chart";
 
 type CardId =
@@ -89,6 +90,10 @@ function numberEm(text: string): string {
   return sum.toFixed(2);
 }
 
+function prefersReducedMotion() {
+  return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}
+
 function easeOutCubic(t: number): number {
   return 1 - (1 - t) ** 3;
 }
@@ -122,7 +127,7 @@ function CountUp({
     if (node === null) {
       return undefined;
     }
-    const reduce = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const reduce = prefersReducedMotion();
     if (reduce || value <= 0) {
       node.textContent = finalText;
       return undefined;
@@ -186,13 +191,14 @@ function IntroCard({
   loading,
   login,
   summary,
+  year,
 }: {
+  year: number;
   error: boolean;
   loading: boolean;
   login: string;
   summary: WrappedSummary | null;
 }) {
-  const year = summary?.year ?? new Date().getUTCFullYear();
   const agentCount = summary?.agents.length ?? 0;
 
   return (
@@ -202,7 +208,7 @@ function IntroCard({
           <p className="text-sm font-semibold text-white/60">Tokenmaxxing Wrapped {year}</p>
         </In>
         <In i={1} className="tm-scrim">
-          <h2 className="text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.04em] text-white sm:text-5xl lg:text-[3.5rem]">
+          <h2 className="wrap-anywhere text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.04em] text-white sm:text-5xl lg:text-[3.5rem]">
             <span className="text-[#f06400]">@{login},</span>
             <span className="block">your {year} in tokens.</span>
           </h2>
@@ -213,14 +219,14 @@ function IntroCard({
               ? "Loading your usage…"
               : error || summary === null
                 ? "Could not load usage data right now. Close and try again."
-                : `${formatInteger(summary.sessionCount)} sessions across ${agentCount} ${
-                    agentCount === 1 ? "coding agent" : "coding agents"
-                  }, counted together.`}
+                : summary.activeDays === 0
+                  ? `No usage recorded for ${year}.`
+                  : `${formatInteger(summary.activeDays)} active ${summary.activeDays === 1 ? "day" : "days"} across ${agentCount} coding ${agentCount === 1 ? "agent" : "agents"}.`}
           </p>
         </In>
-        {!loading && !error && summary !== null ? (
+        {!loading && !error && summary !== null && summary.activeDays > 0 ? (
           <In i={3} className="mt-3">
-            <span className="text-sm font-medium text-white/50">Click to continue</span>
+            <span className="text-sm font-medium text-white/50">Tap or click to continue</span>
           </In>
         ) : null}
       </div>
@@ -296,7 +302,7 @@ function TotalCard({ summary }: { summary: WrappedSummary }) {
               className="block h-full"
               style={{
                 backgroundColor: part.color,
-                flex: `${Math.max(part.value / total, 0.03)} 1 0`,
+                flex: `${part.value / total} 1 0`,
               }}
             />
           ))}
@@ -328,14 +334,14 @@ function TotalCard({ summary }: { summary: WrappedSummary }) {
 
 function SpendCard({ summary }: { summary: WrappedSummary }) {
   const roundedSpend = Math.round(summary.totalSpendUsd);
-  const heroText = `$${formatInteger(roundedSpend)}`;
+  const heroText = formatUsd(summary.totalSpendUsd);
   const avgPerDay = formatUsd(summary.totalSpendUsd / Math.max(summary.activeDays, 1));
   const stats = [
-    { label: "Sessions", value: formatInteger(summary.sessionCount) },
-    { label: "Active days", value: `${summary.activeDays} of 365` },
+    { label: "All-time sessions", value: formatInteger(summary.lifetimeSessions) },
+    { label: "Active days", value: `${summary.activeDays} of ${summary.daysInYear}` },
     { label: "Average per active day", value: avgPerDay },
     {
-      label: "Leaderboard rank",
+      label: "30-day rank",
       value: summary.leaderboardRank === null ? "—" : `#${formatInteger(summary.leaderboardRank)}`,
     },
   ];
@@ -351,7 +357,11 @@ function SpendCard({ summary }: { summary: WrappedSummary }) {
             className="tm-hero tm-fit font-bold tracking-[-0.05em] text-white"
             style={{ "--em": numberEm(heroText), "--fw": 78 } as CSSProperties}
           >
-            <CountUp delay={160} duration={950} prefix="$" value={roundedSpend} />
+            {summary.totalSpendUsd < 100 || summary.totalSpendUsd >= 1e6 ? (
+              heroText
+            ) : (
+              <CountUp delay={160} duration={950} prefix="$" value={roundedSpend} />
+            )}
           </p>
         </In>
         <In i={2}>
@@ -386,7 +396,7 @@ function SpendCard({ summary }: { summary: WrappedSummary }) {
 }
 
 function PeakMonthCard({ summary }: { summary: WrappedSummary }) {
-  const maxVal = Math.max(...summary.monthlySpend, 1);
+  const maxVal = summary.busiestMonth.spendUsd;
   const peakIdx = summary.busiestMonth.index;
 
   return (
@@ -427,7 +437,7 @@ function PeakMonthCard({ summary }: { summary: WrappedSummary }) {
         <div className="flex h-48 items-end gap-1.5 border-b border-white/10 pb-3 sm:h-56 sm:gap-2">
           {summary.monthlySpend.map((val, idx) => {
             const isPeak = idx === peakIdx;
-            const hPct = val > 0 ? Math.max(4, (val / maxVal) * 100) : 1.5;
+            const hPct = val > 0 ? (val / maxVal) * 100 : 0;
             return (
               <div
                 key={MONTHS_SHORT[idx]}
@@ -462,7 +472,7 @@ function PeakMonthCard({ summary }: { summary: WrappedSummary }) {
 
 function DailyPulseCard({ summary }: { summary: WrappedSummary }) {
   return (
-    <div className="flex flex-1 flex-col justify-center gap-5">
+    <div className="tm-daily flex flex-1 flex-col justify-center gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <In i={0}>
@@ -477,7 +487,7 @@ function DailyPulseCard({ summary }: { summary: WrappedSummary }) {
           ) : null}
         </div>
         <In i={2} className="text-sm text-white/50">
-          Hover any bar to inspect a day
+          Tap or hover to inspect a day
         </In>
       </div>
 
@@ -498,23 +508,25 @@ function ModelsCard({ summary }: { summary: WrappedSummary }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center">
       <In i={0}>
-        <p className="text-sm font-semibold text-[#f06400]">Top models in {summary.year}</p>
+        <p className="text-sm font-semibold text-[#f06400]">
+          Top models by spend in {summary.year}
+        </p>
       </In>
 
       <ol className="mt-5 divide-y divide-white/10 border-y border-white/10">
         {models.map((m, idx) => {
           const isLead = idx === 0;
-          const pct = Math.max(6, (m.sharePct / Math.max(top.sharePct, 1)) * 100);
+          const pct = (m.sharePct / Math.max(top.sharePct, 1)) * 100;
 
           return (
             <In
               i={1 + idx}
               key={m.model}
               data-focal={isLead ? "" : undefined}
-              className={isLead ? "py-5 sm:py-6" : "py-3.5"}
+              className={isLead ? "tm-model py-5 sm:py-6" : "tm-model py-3.5"}
             >
-              <div className="flex items-baseline justify-between gap-4">
-                <div className="flex min-w-0 items-center gap-3">
+              <div className="tm-model-row flex items-baseline justify-between gap-4">
+                <div className="tm-model-name flex min-w-0 items-center gap-3">
                   <span
                     className={`w-5 shrink-0 tabular-nums ${
                       isLead
@@ -586,7 +598,7 @@ function ModelsCard({ summary }: { summary: WrappedSummary }) {
 function AgentsCard({ summary }: { summary: WrappedSummary }) {
   const maxShare = Math.max(...summary.agents.map((agent) => agent.sharePct), 1);
   const lead = summary.agents[0];
-  const heroText = formatInteger(summary.sessionCount);
+  const heroText = formatInteger(summary.agents.length);
 
   return (
     <div className="tm-duo">
@@ -600,32 +612,33 @@ function AgentsCard({ summary }: { summary: WrappedSummary }) {
             data-one={heroText.startsWith("1") ? "" : undefined}
             style={{ "--em": numberEm(heroText) } as CSSProperties}
           >
-            <CountUp delay={160} duration={900} value={summary.sessionCount} />
+            <CountUp delay={160} duration={900} value={summary.agents.length} />
           </p>
         </In>
         <In i={2}>
           <p className="mt-3 text-lg font-medium text-white/65 sm:text-xl">
-            sessions across {summary.agents.length}{" "}
-            {summary.agents.length === 1 ? "coding agent" : "coding agents"}
+            {summary.agents.length === 1 ? "coding agent" : "coding agents"} in {summary.year}
           </p>
         </In>
-        {lead !== undefined ? (
+        {lead !== undefined && summary.totalSpendUsd > 0 ? (
           <In i={3}>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-white/50 tabular-nums">
               {lead.label} accounted for {lead.sharePct.toFixed(0)}% of your spend across{" "}
-              {lead.activeDays} active days.
+              {lead.activeDays} active {lead.activeDays === 1 ? "day" : "days"}.
             </p>
           </In>
         ) : null}
       </div>
 
       <ol className="divide-y divide-white/10 border-y border-white/10">
-        {summary.agents.map((agent, idx) => {
+        {summary.agents.slice(0, 6).map((agent, idx) => {
           const isLead = idx === 0;
-          const pct = Math.max(6, (agent.sharePct / maxShare) * 100);
-          const Icon = AGENT_ICONS[agent.source as keyof typeof AGENT_ICONS];
+          const pct = (agent.sharePct / maxShare) * 100;
+          const Icon = Object.hasOwn(AGENT_ICONS, agent.source)
+            ? AGENT_ICONS[agent.source as keyof typeof AGENT_ICONS]
+            : undefined;
           return (
-            <In i={3 + idx} key={agent.source} className="flex flex-col gap-2.5 py-4">
+            <In i={3 + idx} key={agent.source} className="tm-agent flex flex-col gap-2.5 py-4">
               <div className="flex items-center justify-between gap-3">
                 <span className="flex min-w-0 items-center gap-3">
                   {Icon === undefined ? null : (
@@ -636,7 +649,9 @@ function AgentsCard({ summary }: { summary: WrappedSummary }) {
                   <span className="truncate text-sm font-semibold text-white">{agent.label}</span>
                 </span>
                 <span className="flex shrink-0 items-baseline gap-3 text-sm tabular-nums">
-                  <span className="text-white/50">{agent.activeDays} days</span>
+                  <span className="text-white/50">
+                    {agent.activeDays} {agent.activeDays === 1 ? "day" : "days"}
+                  </span>
                   <span className="font-semibold text-white">{formatUsd(agent.spendUsd)}</span>
                 </span>
               </div>
@@ -661,9 +676,10 @@ function AgentsCard({ summary }: { summary: WrappedSummary }) {
 }
 
 function CadenceCard({ summary }: { summary: WrappedSummary }) {
-  const maxW = Math.max(...summary.weekdaySpend, 1);
+  const maxW = Math.max(...summary.weekdaySpend);
   const peakW = summary.peakWeekday.index;
-  const heroText = `${summary.longestStreakDays} days`;
+  const suffix = summary.longestStreakDays === 1 ? " day" : " days";
+  const heroText = `${summary.longestStreakDays}${suffix}`;
 
   return (
     <div className="tm-duo">
@@ -677,7 +693,7 @@ function CadenceCard({ summary }: { summary: WrappedSummary }) {
             data-one={heroText.startsWith("1") ? "" : undefined}
             style={{ "--em": numberEm(heroText) } as CSSProperties}
           >
-            <CountUp delay={160} duration={850} suffix=" days" value={summary.longestStreakDays} />
+            <CountUp delay={160} duration={850} suffix={suffix} value={summary.longestStreakDays} />
           </p>
         </In>
         <In i={2}>
@@ -687,8 +703,10 @@ function CadenceCard({ summary }: { summary: WrappedSummary }) {
         </In>
         <In i={3}>
           <p className="mt-3 max-w-md text-sm leading-relaxed text-white/50 tabular-nums">
-            Active on {summary.activeDays} of 365 days. {summary.peakWeekday.name}s accounted for{" "}
-            {summary.peakWeekday.sharePct.toFixed(1)}% of spend.
+            Active on {summary.activeDays} of {summary.daysInYear} days.{" "}
+            {maxW > 0
+              ? `${summary.peakWeekday.name}s accounted for ${summary.peakWeekday.sharePct.toFixed(1)}% of spend.`
+              : null}
           </p>
         </In>
       </div>
@@ -696,11 +714,13 @@ function CadenceCard({ summary }: { summary: WrappedSummary }) {
       <In i={3} className="border-t border-white/10 pt-5">
         <div className="mb-4 flex items-baseline justify-between text-sm">
           <span className="font-semibold text-white/65">Spend by weekday</span>
-          <span className="text-white/50">{summary.peakWeekday.name} peak</span>
+          <span className="text-white/50">
+            {maxW > 0 ? `${summary.peakWeekday.name} peak` : "No recorded spend"}
+          </span>
         </div>
         <div className="grid h-44 grid-cols-7 items-end gap-2.5 border-b border-white/10 pb-3 sm:h-52">
           {summary.weekdaySpend.map((val, idx) => {
-            const isPeak = idx === peakW;
+            const isPeak = maxW > 0 && idx === peakW;
             return (
               <div
                 key={WEEKDAYS_SHORT[idx]}
@@ -713,7 +733,7 @@ function CadenceCard({ summary }: { summary: WrappedSummary }) {
                       {
                         "--i": idx,
                         backgroundColor: isPeak ? "#f06400" : "rgba(255, 255, 255, 0.18)",
-                        height: `${val > 0 ? Math.max(8, (val / maxW) * 100) : 2}%`,
+                        height: `${val > 0 ? (val / maxW) * 100 : 0}%`,
                       } as CSSProperties
                     }
                   />
@@ -756,39 +776,32 @@ function YourCard({
 }) {
   const [finish, setFinish] = useState<CardFinish>("dark");
   const [format, setFormat] = useState<CardFormat>("og");
-  const [saving, setSaving] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const image = useWrappedImage({ summary, finish, format });
+  const { copiedKey, copy } = useCopyToClipboard();
+  const [copyFailed, setCopyFailed] = useState(false);
+  const copied = copiedKey !== null && !copyFailed;
 
   const shareUrl = siteUrl(`/${encodeURIComponent(summary.login)}`);
 
-  const handleSave = async () => {
-    setSaving(true);
-    await exportWrappedCardPng(summary, finish, format);
-    window.setTimeout(() => setSaving(false), 350);
-  };
-
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-    } catch {
-      // Clipboard may be unavailable in restricted contexts.
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    setCopyFailed(!(await copy(shareUrl, "profile")));
   };
 
   return (
-    <div className="tm-duo">
-      <div className="flex flex-col items-start gap-5" data-interactive="">
+    <div className="tm-duo tm-share">
+      <div
+        className="tm-share-controls flex min-w-0 flex-col items-start gap-5"
+        data-interactive=""
+      >
         <In i={0}>
-          <h2 className="text-3xl font-semibold tracking-[-0.04em] text-white sm:text-4xl">
+          <h2 className="wrap-anywhere text-3xl font-semibold tracking-[-0.04em] text-white sm:text-4xl">
             That&apos;s {isPreview ? `@${summary.login}'s` : "your"} {summary.year}. Share it.
           </h2>
         </In>
 
         <In i={1} className="flex flex-wrap items-center gap-2.5">
           <div
-            className="inline-flex border border-white/15 bg-white/[0.04] p-0.5 text-xs"
+            className="inline-flex max-w-full border border-white/15 bg-white/[0.04] p-0.5 text-xs"
             role="group"
             aria-label="Card size"
           >
@@ -808,7 +821,7 @@ function YourCard({
           </div>
 
           <div
-            className="inline-flex border border-white/15 bg-white/[0.04] p-0.5 text-xs"
+            className="inline-flex max-w-full border border-white/15 bg-white/[0.04] p-0.5 text-xs"
             role="group"
             aria-label="Card appearance"
           >
@@ -832,16 +845,16 @@ function YourCard({
           </div>
         </In>
 
-        <In i={2} className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => void handleSave()}
-            disabled={saving}
-            className="tm-btn-press inline-flex h-10 items-center gap-2 bg-white px-5 text-sm font-semibold text-[#111217] hover:bg-white/90 disabled:opacity-55"
+        <In i={2} className="tm-share-actions flex flex-wrap items-center gap-2.5">
+          <a
+            href={image ?? undefined}
+            aria-disabled={!image}
+            download={`tokenmaxxing-wrapped-${summary.year}-${summary.login}-${finish}-${format}.png`}
+            className="tm-btn-press inline-flex h-10 items-center gap-2 bg-white px-5 text-sm font-semibold text-[#111217] hover:bg-white/90 aria-disabled:opacity-55"
           >
             <DownloadSimple className="size-4" weight="bold" aria-hidden="true" />
-            <span>{saving ? "Saving…" : "Save image"}</span>
-          </button>
+            <span>Save image</span>
+          </a>
 
           <button
             type="button"
@@ -856,6 +869,13 @@ function YourCard({
           </button>
         </In>
 
+        {copyFailed ? (
+          <p role="status" className="text-xs select-text wrap-anywhere">
+            Copy this profile link manually
+            <br />
+            {shareUrl}
+          </p>
+        ) : null}
         <In i={3} className="flex flex-wrap items-center gap-4">
           <button
             type="button"
@@ -877,8 +897,13 @@ function YourCard({
         </In>
       </div>
 
-      <In i={1} className="flex items-center justify-center" data-focal="" data-interactive="">
-        <WrappedCard finish={finish} format={format} summary={summary} />
+      <In
+        i={1}
+        className="tm-share-image flex min-w-0 items-center justify-center"
+        data-focal=""
+        data-interactive=""
+      >
+        <WrappedCard url={image} login={summary.login} format={format} year={summary.year} />
       </In>
     </div>
   );
@@ -888,36 +913,31 @@ interface WrappedStoryProps {
   isPreview?: boolean;
   login: string;
   onClose: () => void;
-  open: boolean;
+  year: number;
 }
 
-function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryProps) {
-  const profileQuery = useQuery({
-    ...profileQueryOptions(login),
-    enabled: open && login.length > 0,
-  });
-  const dailyQuery = useQuery({
-    ...profileDailyQueryOptions(login),
-    enabled: open && login.length > 0,
-  });
+function WrappedStory({ isPreview = false, login, onClose, year }: WrappedStoryProps) {
+  const profileQuery = useQuery(profileQueryOptions(login));
+  const dailyQuery = useQuery(profileDailyQueryOptions(login, year));
 
   const loading = profileQuery.isPending || dailyQuery.isPending;
-  const error = profileQuery.isError || dailyQuery.isError;
+  const error =
+    (profileQuery.isError && !profileQuery.data) || (dailyQuery.isError && !dailyQuery.data);
 
   const summary = useMemo(() => {
     if (profileQuery.data === undefined || dailyQuery.data === undefined) {
       return null;
     }
-    return buildWrappedSummary(profileQuery.data, dailyQuery.data);
-  }, [dailyQuery.data, profileQuery.data]);
+    return buildWrappedSummary(profileQuery.data, dailyQuery.data, year);
+  }, [dailyQuery.data, profileQuery.data, year]);
 
   const cards = useMemo(() => {
-    if (summary === null) {
+    if (summary === null || summary.activeDays === 0) {
       return [ALL_CARDS[0]!];
     }
     return ALL_CARDS.filter((spec) => {
-      if (spec.id === "dailyPulse") {
-        return summary.dailySeries.length > 0;
+      if (spec.id === "dailyPulse" || spec.id === "peakMonth") {
+        return summary.totalSpendUsd > 0;
       }
       if (spec.id === "models") {
         return summary.models.length > 0;
@@ -930,14 +950,14 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
   }, [summary]);
 
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(prefersReducedMotion);
   const [held, setHeld] = useState(false);
   const [closing, setClosing] = useState(false);
   const [replayKey, setReplayKey] = useState(0);
   const [leaving, setLeaving] = useState<{ id: CardId; key: string } | null>(null);
   const [focal, setFocal] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.45 });
 
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const shownRef = useRef<{ id: CardId; key: string } | null>(null);
   const pressRef = useRef({ at: 0, timer: 0, x: 0, y: 0 });
@@ -945,44 +965,46 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
   const safeIndex = Math.min(index, cards.length - 1);
   const card = cards[safeIndex] ?? ALL_CARDS[0]!;
   const isLast = card.id === "yourCard";
-  const effectivelyPaused = paused || held || loading || error || isLast;
+  const playable = cards.length > 1;
+  const effectivelyPaused = paused || held || !playable || isLast || closing;
   const activeKey = `${login}-${card.id}-${safeIndex}-${replayKey}`;
 
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    setIndex(0);
-    setPaused(false);
-    setClosing(false);
-    setLeaving(null);
-    shownRef.current = null;
-    const raf = window.requestAnimationFrame(() =>
-      overlayRef.current?.focus({ preventScroll: true }),
-    );
-    const prevOverflow = document.body.style.overflow;
+  useLayoutEffect(() => {
+    const dialog = overlayRef.current!;
+    const previousOverflow = document.body.style.overflow;
+    dialog.showModal();
+    dialog.focus({ preventScroll: true });
     document.body.style.overflow = "hidden";
     return () => {
-      window.cancelAnimationFrame(raf);
-      document.body.style.overflow = prevOverflow;
+      window.clearTimeout(pressRef.current.timer);
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
     };
-  }, [login, open]);
+  }, []);
 
   useEffect(() => {
+    // Moving on with the keyboard while holding a card must not pause its successor.
+    window.clearTimeout(pressRef.current.timer);
+    pressRef.current.at = 0;
+    setHeld(false);
     const prev = shownRef.current;
     shownRef.current = { id: card.id, key: activeKey };
-    if (prev !== null && prev.key !== activeKey && open) {
+    if (prev !== null && prev.key !== activeKey && !prefersReducedMotion()) {
       setLeaving(prev);
       const timer = window.setTimeout(() => setLeaving(null), EXIT_MS);
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [activeKey, card.id, open]);
+  }, [activeKey, card.id]);
 
   useLayoutEffect(() => {
-    if (!open) {
-      return undefined;
+    // Replay and slide changes can remove or disable the focused control.
+    const dialog = overlayRef.current;
+    const focused = document.activeElement;
+    if (dialog && (!dialog.contains(focused) || focused?.closest(":disabled, [inert]"))) {
+      dialog.focus({ preventScroll: true });
     }
+
     const stage = stageRef.current;
     const activeEl = stage?.querySelector(`.tm-card[data-card="${card.id}"]:not([data-leaving])`);
     if (stage === null || activeEl === null || activeEl === undefined) {
@@ -1007,12 +1029,9 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [activeKey, card.id, open]);
+  }, [activeKey, card.id]);
 
   useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
     const onVisibility = () => {
       if (document.hidden) {
         setPaused(true);
@@ -1020,17 +1039,13 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [open]);
+  }, []);
 
-  const close = useCallback(() => {
-    if (closing) {
-      return;
-    }
-    setClosing(true);
-    window.setTimeout(() => {
-      setClosing(false);
-      onClose();
-    }, CLOSE_MS);
+  const close = () => setClosing(true);
+  useEffect(() => {
+    if (!closing) return undefined;
+    const timer = window.setTimeout(onClose, prefersReducedMotion() ? 0 : CLOSE_MS);
+    return () => window.clearTimeout(timer);
   }, [closing, onClose]);
 
   const go = useCallback(
@@ -1042,11 +1057,12 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
 
   const replay = useCallback(() => {
     setIndex(0);
-    setPaused(false);
+    setPaused(prefersReducedMotion());
     setReplayKey((key) => key + 1);
   }, []);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
     if (event.key === "Escape") {
       event.preventDefault();
       close();
@@ -1069,9 +1085,16 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
   };
 
   const onTapDown = (event: PointerEvent) => {
-    if (event.button !== 0) {
+    if (
+      !playable ||
+      isLast ||
+      event.button !== 0 ||
+      !event.isPrimary ||
+      (event.target instanceof Element && event.target.closest("[data-interactive],button,a"))
+    ) {
       return;
     }
+    event.currentTarget.setPointerCapture(event.pointerId);
     pressRef.current = {
       at: Date.now(),
       timer: window.setTimeout(() => setHeld(true), HOLD_MS),
@@ -1080,9 +1103,13 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
     };
   };
 
-  const onTapUp = (delta: number) => (event: PointerEvent) => {
+  const onTapUp = (event: PointerEvent) => {
+    if (!event.isPrimary || !pressRef.current.at) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const delta = event.clientX < box.left + box.width * 0.28 ? -1 : 1;
     window.clearTimeout(pressRef.current.timer);
     const { at, x, y } = pressRef.current;
+    pressRef.current.at = 0;
     const wasHold = Date.now() - at >= HOLD_MS;
     setHeld(false);
     if (!wasHold && Math.hypot(event.clientX - x, event.clientY - y) < 14) {
@@ -1091,17 +1118,16 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
   };
 
   const onTapCancel = () => {
+    pressRef.current.at = 0;
     window.clearTimeout(pressRef.current.timer);
     setHeld(false);
   };
 
-  if (!open) {
-    return null;
-  }
-
   const renderCardBody = (id: CardId) => {
     if (id === "intro" || summary === null) {
-      return <IntroCard error={error} loading={loading} login={login} summary={summary} />;
+      return (
+        <IntroCard year={year} error={error} loading={loading} login={login} summary={summary} />
+      );
     }
     switch (id) {
       case "total":
@@ -1131,11 +1157,12 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
   ];
 
   return (
-    <div
+    <dialog
       ref={overlayRef}
-      tabIndex={-1}
-      role="dialog"
-      aria-modal="true"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
       aria-label={`Tokenmaxxing Wrapped for ${login}`}
       data-closing={closing ? "true" : "false"}
       onKeyDown={onKeyDown}
@@ -1164,7 +1191,10 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
           </div>
 
           <div className="tm-chrome">
-            <div className="tm-progress" role="tablist" aria-label="Wrapped slides">
+            <span className="sr-only" aria-live="polite">
+              {card.label}, slide {safeIndex + 1} of {cards.length}
+            </span>
+            <div className="tm-progress" role="group" aria-label="Wrapped slides">
               {cards.map((spec, idx) => {
                 const state =
                   idx < safeIndex || (isLast && idx === safeIndex)
@@ -1176,8 +1206,7 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
                   <button
                     key={`${spec.id}-${replayKey}`}
                     type="button"
-                    role="tab"
-                    aria-selected={idx === safeIndex}
+                    aria-current={idx === safeIndex ? "step" : undefined}
                     aria-label={`${idx + 1}. ${spec.label}`}
                     onClick={() => setIndex(idx)}
                     className="tm-progress-seg"
@@ -1196,16 +1225,16 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
               })}
             </div>
 
-            <div className="mt-2 flex h-10 items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="mt-2 flex h-10 items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <img alt="" className="size-5" height={20} src={DEFAULT_FAVICON_URL} width={20} />
-                <span className="text-xs font-semibold text-white/90">{SITE_NAME}</span>
+                <span className="shrink-0 text-xs font-semibold text-white/90">{SITE_NAME}</span>
                 <span className="text-xs text-white/35">/</span>
-                <span className="font-mono text-xs text-white/65">@{login}</span>
+                <span className="truncate font-mono text-xs text-white/65">@{login}</span>
               </div>
 
-              <div className="flex items-center gap-1">
-                {!isLast && !loading && !error ? (
+              <div className="flex shrink-0 items-center gap-1">
+                {!isLast && playable ? (
                   <button
                     type="button"
                     onClick={() => setPaused((prev) => !prev)}
@@ -1234,31 +1263,15 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
             </div>
           </div>
 
-          {!isLast && !loading && !error ? (
-            <>
-              <div
-                className="absolute inset-y-0 left-0 z-[2] w-[28%] cursor-pointer"
-                aria-hidden="true"
-                onPointerDown={onTapDown}
-                onPointerUp={onTapUp(-1)}
-                onPointerLeave={onTapCancel}
-                onPointerCancel={onTapCancel}
-              />
-              <div
-                className="absolute inset-y-0 right-0 z-[2] w-[72%] cursor-pointer"
-                aria-hidden="true"
-                onPointerDown={onTapDown}
-                onPointerUp={onTapUp(1)}
-                onPointerLeave={onTapCancel}
-                onPointerCancel={onTapCancel}
-              />
-            </>
-          ) : null}
-
           {entries.map((entry) => (
             <section
               key={entry.key}
               className="tm-card"
+              inert={!entry.active}
+              onPointerDown={onTapDown}
+              onPointerUp={onTapUp}
+              onPointerCancel={onTapCancel}
+              onLostPointerCapture={onTapCancel}
               data-card={entry.id}
               data-leaving={entry.active ? undefined : "true"}
               aria-hidden={entry.active ? undefined : "true"}
@@ -1281,13 +1294,13 @@ function WrappedStory({ isPreview = false, login, onClose, open }: WrappedStoryP
           type="button"
           className="tm-side-nav tm-side-next"
           onClick={() => go(1)}
-          disabled={isLast || loading || error}
+          disabled={isLast || !playable}
           aria-label="Next slide"
         >
           <CaretRight className="size-5" weight="bold" aria-hidden="true" />
         </button>
       </div>
-    </div>
+    </dialog>
   );
 }
 

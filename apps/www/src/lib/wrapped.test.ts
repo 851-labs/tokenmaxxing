@@ -99,6 +99,53 @@ describe("buildWrappedSummary", () => {
     expect(legend.map((entry) => entry.model)).toEqual(["claude-opus-5", "gpt-5.6-sol"]);
   });
 
+  it("keeps the requested year, even across the local New Year boundary", () => {
+    const summary = buildWrappedSummary(
+      SAMPLE_PROFILE,
+      {
+        ...SAMPLE_DAILY,
+        days: [
+          ...SAMPLE_DAILY.days,
+          { ...SAMPLE_DAILY.days[0]!, date: "2027-01-01", spendUsd: 10_000 },
+          {
+            ...SAMPLE_DAILY.days[0]!,
+            date: "2026-07-27",
+            totalTokens: 0,
+            outputTokens: 0,
+            spendUsd: 0,
+          },
+        ],
+      },
+      2026,
+    );
+    expect(summary.totalSpendUsd).toBe(1000);
+    expect(summary.activeDays).toBe(4);
+    expect(summary.longestStreakDays).toBe(3);
+    expect(summary.peakDay?.date).toBe("2026-07-26");
+    expect(summary.daysInYear).toBe(365);
+  });
+
+  it("never borrows lifetime streaks from a different year", () => {
+    const summary = buildWrappedSummary(SAMPLE_PROFILE, SAMPLE_DAILY, 2024);
+    expect(summary.daysInYear).toBe(366);
+    expect(summary.longestStreakDays).toBe(0);
+    expect(summary.activeDays).toBe(0);
+    expect(summary.peakDay).toBeNull();
+    expect(summary.lifetimeSessions).toBe(42);
+  });
+
+  it("counts all agents and combines a model used across agents on the same day", () => {
+    const days = Array.from({ length: 8 }, (_, i) => ({
+      ...SAMPLE_DAILY.days[0]!,
+      source: "agent-" + i,
+    }));
+    const summary = buildWrappedSummary(SAMPLE_PROFILE, { ...SAMPLE_DAILY, days }, 2026);
+    expect(summary.agents).toHaveLength(8);
+    expect(summary.activeDays).toBe(1);
+    expect(summary.dailySeries[0]?.segments).toMatchObject([{ model: "claude-opus-5", usd: 1600 }]);
+    expect(summary.peakDay?.spendUsd).toBe(1600);
+  });
+
   it("computes consecutive streaks and formats civil dates without timezone drift", () => {
     expect(longestStreakFromDates(["2026-01-01", "2026-01-02", "2026-01-05"])).toBe(2);
     expect(formatFullDayLabel("2026-07-26")).toBe("Sunday, July 26");

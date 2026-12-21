@@ -148,7 +148,12 @@ body {
 .tm-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
   display: grid;
   place-items: center;
   background: #060709;
@@ -189,8 +194,8 @@ body {
   overflow: hidden;
   isolation: isolate;
   container-type: size;
-  height: min(calc(100dvh - 48px), 880px);
-  aspect-ratio: 9 / 16;
+  width: min(100vw, 495px);
+  height: min(100dvh, 880px);
   background: #0b0c0f;
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 32px 96px -24px rgba(0, 0, 0, 0.9);
@@ -225,7 +230,7 @@ body {
   .tm-stage {
     --u: min(1cqw, 1.7778cqh);
     width: min(calc(100vw - 156px), calc((100dvh - 64px) * 16 / 9), 1240px);
-    height: min(calc(100dvh - 64px), calc((100vw - 156px) * 9 / 16), 698px);
+    height: min(calc(100dvh - 64px), max(560px, calc((100vw - 156px) * 9 / 16)), 698px);
     aspect-ratio: auto;
   }
 }
@@ -308,7 +313,7 @@ body {
   position: absolute;
   inset: 0 0 auto 0;
   z-index: 8;
-  padding: 14px calc(5.2 * var(--u)) 0;
+  padding: max(5px, env(safe-area-inset-top)) calc(5.2 * var(--u)) 0;
   background: linear-gradient(to bottom, rgba(6, 7, 9, 0.78), rgba(6, 7, 9, 0));
 }
 
@@ -320,15 +325,14 @@ body {
 .tm-progress-seg {
   position: relative;
   flex: 1;
-  height: 2.5px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.16);
+  height: 20px;
+  background: linear-gradient(rgba(255, 255, 255, 0.16) 0 0) center / 100% 3px no-repeat;
   cursor: pointer;
 }
 
 .tm-progress-fill {
   position: absolute;
-  inset: 0;
+  inset: calc(50% - 1.5px) 0;
   background: #ff8c38;
   transform-origin: 0 50%;
   transform: scaleX(0);
@@ -358,20 +362,134 @@ body {
 
 .tm-card {
   position: absolute;
-  inset: 0;
+  inset: calc(max(5px, env(safe-area-inset-top)) + 68px) 0 0;
   z-index: 3;
   display: flex;
   flex-direction: column;
-  pointer-events: none;
-  padding: calc(64px + 1.5 * var(--u)) calc(6.5 * var(--u)) calc(22px + 1.2 * var(--u));
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: calc(1.5 * var(--u)) calc(6.5 * var(--u)) max(16px, env(safe-area-inset-bottom));
 }
 
-.tm-card button,
-.tm-card a,
-.tm-card [data-interactive] {
-  pointer-events: auto;
+.tm-card > * {
+  flex-shrink: 0;
+  min-width: 0;
 }
 
+.tm-card .tm-duo {
+  flex: 1 0 auto;
+  min-height: min-content;
+}
+
+.tm-duo > *,
+.tm-in {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tm-preview {
+  width: 100%;
+  height: min(68cqh, 490px);
+}
+
+@container (width < 640px) {
+  .tm-share-controls {
+    gap: 12px;
+  }
+  .tm-share h2 {
+    font-size: clamp(20px, 6cqw, 28px);
+  }
+  .tm-share [role="group"] button {
+    padding-inline: min(2cqw, 10px);
+  }
+  .tm-share-actions > * {
+    padding-inline: min(2.4cqw, 14px);
+  }
+  .tm-preview {
+    height: min(40cqh, 92cqw);
+  }
+  .tm-agent {
+    padding-block: min(1.2cqh, 10px);
+    gap: 6px;
+  }
+  .tm-card[data-card="agents"] .tm-hero {
+    font-size: min(13cqw, 68px);
+  }
+  .tm-model {
+    padding-block: 12px;
+  }
+  .tm-model-row {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .tm-model-name {
+    gap: 6px;
+  }
+  .tm-model-name .truncate {
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 620px) and (orientation: landscape) {
+  .tm-stage {
+    width: 100vw;
+    height: 100dvh;
+  }
+}
+
+@container (height < 540px) {
+  .tm-agent {
+    padding-block: min(1.2cqh, 8px);
+    gap: 4px;
+  }
+  .tm-model {
+    padding-block: min(1.1cqh, 8px);
+  }
+  .tm-model > :last-child {
+    margin-top: 4px;
+    height: 4px;
+  }
+  .tm-model-row span {
+    line-height: 1.15;
+  }
+  .tm-model-name .truncate {
+    font-size: 18px;
+  }
+  .tm-model-row {
+    line-height: 1.1;
+  }
+  .tm-card[data-card="models"] ol,
+  .tm-card[data-card="spend"] dl {
+    margin-top: 10px;
+  }
+  .tm-card[data-card="spend"] dl > div {
+    padding-block: 6px;
+  }
+  .tm-card[data-card="spend"] .tm-hero {
+    font-size: 17cqh;
+  }
+  .tm-daily,
+  .tm-daily > div,
+  .tm-daily [data-interactive] > div {
+    gap: 6px;
+  }
+  .tm-daily h2 {
+    font-size: 20px;
+  }
+  .tm-daily [data-interactive] {
+    padding-block: 4px;
+  }
+  .tm-daily svg {
+    max-height: 31cqh;
+  }
+  .tm-share-controls {
+    gap: 8px;
+  }
+  .tm-share h2 {
+    font-size: 24px;
+  }
+}
 .tm-card[data-leaving="true"] {
   animation: tm-card-out 180ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
@@ -451,7 +569,7 @@ body {
 
 .tm-hero {
   --fs: calc(18 * var(--u));
-  --fw: 86;
+  --fw: 82;
   font-weight: 700;
   letter-spacing: -0.05em;
   line-height: 0.94;
@@ -460,7 +578,7 @@ body {
 @media (orientation: landscape) and (min-width: 720px) {
   .tm-hero {
     --fs: calc(14 * var(--u));
-    --fw: 45;
+    --fw: 41;
   }
   .tm-hero[data-one] {
     margin-left: -0.07em;
@@ -475,7 +593,7 @@ body {
 .tm-scrim::before {
   content: "";
   position: absolute;
-  inset: -34% -18%;
+  inset: -12% -5%;
   z-index: -1;
   pointer-events: none;
   background: radial-gradient(
@@ -487,8 +605,6 @@ body {
 }
 
 .tm-duo {
-  flex: 1 1 auto;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -545,7 +661,7 @@ body {
   }
 }
 
-@media (max-width: 719px) {
+@media (max-width: 719px), (max-height: 620px) {
   .tm-side-nav {
     display: none;
   }
@@ -572,6 +688,8 @@ body {
   .tm-chart-sweep,
   .tm-stage,
   .tm-overlay,
+  .tm-overlay[data-closing="true"],
+  .tm-overlay[data-closing="true"] .tm-stage,
   .tm-card[data-leaving="true"] {
     animation: none;
   }

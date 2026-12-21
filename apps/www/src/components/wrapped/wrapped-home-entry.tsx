@@ -1,17 +1,16 @@
-import type { InfiniteData } from "@tanstack/react-query";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  DEFAULT_LEADERBOARD_METRIC,
-  DEFAULT_LEADERBOARD_WINDOW,
-  type LeaderboardResponse,
-} from "@tokenmaxxing/api-contract";
-import { useEffect, useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
+import { lazy, Suspense, useEffect, useState } from "react";
 
-import { meQueryOptions, queryKeys } from "../../lib/queries";
+import { leaderboardQueryOptions, meQueryOptions } from "../../lib/queries";
 import { WrappedBanner } from "./wrapped-banner";
-import { WrappedStory } from "./wrapped-story";
 
-const DISMISS_STORAGE_KEY = "tokenmaxxing-wrapped-2026-dismissed";
+const WrappedStory = lazy(async () => ({
+  default: (await import("./wrapped-story")).WrappedStory,
+}));
+const YEAR = 2026;
+
+const DISMISS_STORAGE_KEY = `tokenmaxxing-wrapped-${YEAR}-dismissed`;
 
 /**
  * Homepage top banner + full-screen Wrapped story entry point.
@@ -19,10 +18,12 @@ const DISMISS_STORAGE_KEY = "tokenmaxxing-wrapped-2026-dismissed";
  * the current #1 public leaderboard profile already cached on the home route.
  */
 function WrappedHomeEntry() {
-  const queryClient = useQueryClient();
+  const { metric, window: range } = useSearch({ from: "/(home)/" });
+  // Observe the same list the home route loads, without initiating another request.
+  const board = useInfiniteQuery({ ...leaderboardQueryOptions(metric, range), enabled: false });
   const me = useQuery(meQueryOptions);
   const [dismissed, setDismissed] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [story, setStory] = useState<{ login: string; isPreview: boolean } | null>(null);
 
   useEffect(() => {
     try {
@@ -35,20 +36,8 @@ function WrappedHomeEntry() {
   }, []);
 
   const viewerLogin = me.data?.user.login ?? null;
-  const defaultBoard = queryClient.getQueryData<InfiniteData<LeaderboardResponse>>(
-    queryKeys.leaderboardList(DEFAULT_LEADERBOARD_METRIC, DEFAULT_LEADERBOARD_WINDOW),
-  );
-  const fallbackBoard =
-    defaultBoard ??
-    queryClient
-      .getQueriesData<InfiniteData<LeaderboardResponse>>({ queryKey: queryKeys.leaderboard })
-      .find(([, data]) => (data?.pages[0]?.entries.length ?? 0) > 0)?.[1];
-  const fallbackLogin = fallbackBoard?.pages[0]?.entries[0]?.user.login ?? null;
+  const fallbackLogin = board.data?.pages[0]?.entries[0]?.user.login ?? null;
   const targetLogin = viewerLogin ?? fallbackLogin;
-
-  if (targetLogin === null) {
-    return null;
-  }
 
   const handleDismiss = () => {
     setDismissed(true);
@@ -61,15 +50,24 @@ function WrappedHomeEntry() {
 
   return (
     <>
-      {dismissed ? null : (
-        <WrappedBanner onDismiss={handleDismiss} onPlay={() => setOpen(true)} year={2026} />
+      {dismissed || targetLogin === null || me.isPending ? null : (
+        <WrappedBanner
+          onDismiss={handleDismiss}
+          onPlay={() => setStory({ login: targetLogin, isPreview: viewerLogin === null })}
+          year={YEAR}
+        />
       )}
-      <WrappedStory
-        isPreview={viewerLogin === null}
-        login={targetLogin}
-        onClose={() => setOpen(false)}
-        open={open}
-      />
+      {story ? (
+        <Suspense
+          fallback={
+            <span role="status" className="sr-only">
+              Loading Wrapped…
+            </span>
+          }
+        >
+          <WrappedStory year={YEAR} {...story} onClose={() => setStory(null)} />
+        </Suspense>
+      ) : null}
     </>
   );
 }
