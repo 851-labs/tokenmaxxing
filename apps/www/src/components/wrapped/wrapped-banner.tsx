@@ -7,7 +7,7 @@ interface WrappedBannerProps {
 }
 
 /**
- * Compact static top banner on the homepage that launches the Wrapped story.
+ * Compact site-wide banner that launches the Wrapped story.
  * Zero infinite animations, zero logo duplication; subtle right-side ember wash
  * that brightens gently on hover.
  */

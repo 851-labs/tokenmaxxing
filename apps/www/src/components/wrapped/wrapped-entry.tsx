@@ -11,7 +11,7 @@ const YEAR = 2026;
 
 const DISMISS_STORAGE_KEY = `tokenmaxxing-wrapped-${YEAR}-dismissed`;
 
-function WrappedHomeEntry() {
+function WrappedEntry() {
   const viewer = useQuery(meQueryOptions).data?.user;
   const [dismissed, setDismissed] = useState(false);
   const [storyOpen, setStoryOpen] = useState(false);
@@ -60,4 +60,4 @@ function WrappedHomeEntry() {
   );
 }
 
-export { WrappedHomeEntry };
+export { WrappedEntry };

@@ -10,7 +10,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { Footer } from "../components/footer";
 import { Nav } from "../components/nav";
 import { NotFoundPage } from "../components/not-found";
-import { WrappedHomeEntry } from "../components/wrapped/wrapped-home-entry";
+import { WrappedEntry } from "../components/wrapped/wrapped-entry";
 import { cn } from "../lib/cn";
 import {
   DEFAULT_APPLE_TOUCH_ICON_URL,
@@ -94,15 +94,17 @@ function RootDocument() {
       </head>
       <body className="min-h-screen antialiased">
         {isOgCard ? null : (
-          <a
-            href="#content"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:border focus:border-border focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground"
-          >
-            Skip to content
-          </a>
+          <>
+            <a
+              href="#content"
+              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:border focus:border-border focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground"
+            >
+              Skip to content
+            </a>
+            <WrappedEntry />
+            <Nav />
+          </>
         )}
-        {pathname === "/" ? <WrappedHomeEntry /> : null}
-        {isOgCard ? null : <Nav />}
         <main
           id="content"
           className={cn(!isOgCard && "mx-4 max-w-5xl border-x border-border lg:mx-auto")}
