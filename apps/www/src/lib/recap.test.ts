@@ -2,12 +2,12 @@ import type { ProfileDailyResponse, ProfileResponse } from "@tokenmaxxing/api-co
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  buildWrappedSummary,
+  buildRecapSummary,
   formatFullDayLabel,
   getIdenticonGrid,
   getSeriesLegendModels,
   longestStreakFromDates,
-} from "./wrapped";
+} from "./recap";
 
 const SAMPLE_PROFILE: ProfileResponse = {
   stats: {
@@ -75,9 +75,9 @@ const SAMPLE_DAILY: ProfileDailyResponse = {
   },
 };
 
-describe("buildWrappedSummary", () => {
+describe("buildRecapSummary", () => {
   it("aggregates totals, streaks, models, agents, and peak day for the target year", () => {
-    const summary = buildWrappedSummary(SAMPLE_PROFILE, SAMPLE_DAILY, 2026);
+    const summary = buildRecapSummary(SAMPLE_PROFILE, SAMPLE_DAILY, 2026);
 
     expect(summary.year).toBe(2026);
     expect(summary.totalSpendUsd).toBe(1000);
@@ -100,7 +100,7 @@ describe("buildWrappedSummary", () => {
   });
 
   it("keeps the requested year, even across the local New Year boundary", () => {
-    const summary = buildWrappedSummary(
+    const summary = buildRecapSummary(
       SAMPLE_PROFILE,
       {
         ...SAMPLE_DAILY,
@@ -126,7 +126,7 @@ describe("buildWrappedSummary", () => {
   });
 
   it("never borrows lifetime streaks from a different year", () => {
-    const summary = buildWrappedSummary(SAMPLE_PROFILE, SAMPLE_DAILY, 2024);
+    const summary = buildRecapSummary(SAMPLE_PROFILE, SAMPLE_DAILY, 2024);
     expect(summary.daysInYear).toBe(366);
     expect(summary.longestStreakDays).toBe(0);
     expect(summary.activeDays).toBe(0);
@@ -139,7 +139,7 @@ describe("buildWrappedSummary", () => {
       ...SAMPLE_DAILY.days[0]!,
       source: "agent-" + i,
     }));
-    const summary = buildWrappedSummary(SAMPLE_PROFILE, { ...SAMPLE_DAILY, days }, 2026);
+    const summary = buildRecapSummary(SAMPLE_PROFILE, { ...SAMPLE_DAILY, days }, 2026);
     expect(summary.agents).toHaveLength(8);
     expect(summary.activeDays).toBe(1);
     expect(summary.dailySeries[0]?.segments).toMatchObject([{ model: "claude-opus-5", usd: 1600 }]);

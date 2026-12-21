@@ -2,7 +2,7 @@ import { avatarFetchUrl } from "../../lib/favicon-svg";
 import { DEFAULT_FAVICON_URL } from "../../lib/favicon";
 import { formatInteger, formatTokens, formatUsd } from "../../lib/format";
 import { SITE_NAME } from "../../lib/site";
-import { getIdenticonGrid, getSeriesLegendModels, type WrappedSummary } from "../../lib/wrapped";
+import { getIdenticonGrid, getSeriesLegendModels, type RecapSummary } from "../../lib/recap";
 
 type CardFinish = "dark" | "light";
 type CardFormat = "og" | "square" | "story";
@@ -52,8 +52,8 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-async function renderWrappedCardPng(
-  summary: WrappedSummary,
+async function renderRecapCardPng(
+  summary: RecapSummary,
   finish: CardFinish,
   format: CardFormat,
 ): Promise<Blob | null> {
@@ -110,7 +110,7 @@ async function renderWrappedCardPng(
   ctx.fillStyle = p.muted;
   ctx.font = '500 14px "Geist Sans", system-ui, sans-serif';
   ctx.textAlign = "right";
-  ctx.fillText(`${summary.year} Wrapped`, width - padX, headerH / 2);
+  ctx.fillText(`${summary.year} Recap`, width - padX, headerH / 2);
   ctx.textAlign = "left";
 
   const identityH = format === "og" ? 100 : 120;
@@ -273,5 +273,5 @@ async function renderWrappedCardPng(
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
-export { renderWrappedCardPng };
+export { renderRecapCardPng };
 export type { CardFinish, CardFormat };

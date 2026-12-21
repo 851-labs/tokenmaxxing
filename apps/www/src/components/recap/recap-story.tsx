@@ -18,11 +18,11 @@ import { DEFAULT_FAVICON_URL } from "../../lib/favicon";
 import { formatInteger, formatTokens, formatUsd } from "../../lib/format";
 import { profileDailyQueryOptions, profileQueryOptions } from "../../lib/queries";
 import { SITE_NAME, siteUrl } from "../../lib/site";
-import { buildWrappedSummary, getIdenticonGrid, type WrappedSummary } from "../../lib/wrapped";
+import { buildRecapSummary, getIdenticonGrid, type RecapSummary } from "../../lib/recap";
 import { AGENT_ICONS } from "../../routes/(home)/-components/agent-icons";
 import type { CardFinish, CardFormat } from "./export-card";
-import { WrappedCard, useWrappedImage } from "./wrapped-card";
-import { WrappedDailyChart } from "./wrapped-daily-chart";
+import { RecapCard, useRecapImage } from "./recap-card";
+import { RecapDailyChart } from "./recap-daily-chart";
 
 type CardId =
   | "agents"
@@ -199,7 +199,7 @@ function IntroCard({
   error: boolean;
   loading: boolean;
   login: string;
-  summary: WrappedSummary | null;
+  summary: RecapSummary | null;
 }) {
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const agentCount = summary?.agents.length ?? 0;
@@ -208,7 +208,7 @@ function IntroCard({
     <div className="tm-duo">
       <div className="flex flex-col items-start gap-4">
         <In i={0}>
-          <p className="text-sm font-semibold text-white/60">Tokenmaxxing Wrapped {year}</p>
+          <p className="text-sm font-semibold text-white/60">Tokenmaxxing Recap {year}</p>
         </In>
         <In i={1} className="tm-scrim">
           <h2 className="wrap-anywhere text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.04em] text-white sm:text-5xl lg:text-[3.5rem]">
@@ -264,7 +264,7 @@ function IntroCard({
   );
 }
 
-function TotalCard({ summary }: { summary: WrappedSummary }) {
+function TotalCard({ summary }: { summary: RecapSummary }) {
   const parts = [
     { color: "#f06400", label: "Input & cache", value: summary.inputAndCacheTokens },
     { color: "#ffffff", label: "Output", value: summary.outputTokens },
@@ -347,7 +347,7 @@ function TotalCard({ summary }: { summary: WrappedSummary }) {
   );
 }
 
-function SpendCard({ summary }: { summary: WrappedSummary }) {
+function SpendCard({ summary }: { summary: RecapSummary }) {
   const roundedSpend = Math.round(summary.totalSpendUsd);
   const heroText = formatUsd(summary.totalSpendUsd);
   const avgPerDay = formatUsd(summary.totalSpendUsd / Math.max(summary.activeDays, 1));
@@ -410,7 +410,7 @@ function SpendCard({ summary }: { summary: WrappedSummary }) {
   );
 }
 
-function PeakMonthCard({ summary }: { summary: WrappedSummary }) {
+function PeakMonthCard({ summary }: { summary: RecapSummary }) {
   const maxVal = summary.busiestMonth.spendUsd;
   const peakIdx = summary.busiestMonth.index;
 
@@ -485,7 +485,7 @@ function PeakMonthCard({ summary }: { summary: WrappedSummary }) {
   );
 }
 
-function DailyPulseCard({ summary }: { summary: WrappedSummary }) {
+function DailyPulseCard({ summary }: { summary: RecapSummary }) {
   return (
     <div className="tm-daily flex flex-1 flex-col justify-center gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -507,13 +507,13 @@ function DailyPulseCard({ summary }: { summary: WrappedSummary }) {
       </div>
 
       <In i={2} className="border-y border-white/10 py-4 sm:py-5" data-interactive="">
-        <WrappedDailyChart series={summary.dailySeries} />
+        <RecapDailyChart series={summary.dailySeries} />
       </In>
     </div>
   );
 }
 
-function ModelsCard({ summary }: { summary: WrappedSummary }) {
+function ModelsCard({ summary }: { summary: RecapSummary }) {
   const models = summary.models.slice(0, 5);
   const top = models[0];
   if (top === undefined) {
@@ -610,7 +610,7 @@ function ModelsCard({ summary }: { summary: WrappedSummary }) {
   );
 }
 
-function AgentsCard({ summary }: { summary: WrappedSummary }) {
+function AgentsCard({ summary }: { summary: RecapSummary }) {
   const maxShare = Math.max(...summary.agents.map((agent) => agent.sharePct), 1);
   const lead = summary.agents[0];
   const heroText = formatInteger(summary.agents.length);
@@ -690,7 +690,7 @@ function AgentsCard({ summary }: { summary: WrappedSummary }) {
   );
 }
 
-function CadenceCard({ summary }: { summary: WrappedSummary }) {
+function CadenceCard({ summary }: { summary: RecapSummary }) {
   const maxW = Math.max(...summary.weekdaySpend);
   const peakW = summary.peakWeekday.index;
   const suffix = summary.longestStreakDays === 1 ? " day" : " days";
@@ -787,11 +787,11 @@ function YourCard({
   isPreview: boolean;
   onClose: () => void;
   onReplay: () => void;
-  summary: WrappedSummary;
+  summary: RecapSummary;
 }) {
   const [finish, setFinish] = useState<CardFinish>("dark");
   const [format, setFormat] = useState<CardFormat>("og");
-  const image = useWrappedImage({ summary, finish, format });
+  const image = useRecapImage({ summary, finish, format });
   const { copiedKey, copy } = useCopyToClipboard();
   const [copyFailed, setCopyFailed] = useState(false);
   const copied = copiedKey !== null && !copyFailed;
@@ -864,7 +864,7 @@ function YourCard({
           <a
             href={image ?? undefined}
             aria-disabled={!image}
-            download={`tokenmaxxing-wrapped-${summary.year}-${summary.login}-${finish}-${format}.png`}
+            download={`tokenmaxxing-recap-${summary.year}-${summary.login}-${finish}-${format}.png`}
             className="tm-btn-press inline-flex h-10 items-center gap-2 bg-white px-5 text-sm font-semibold text-[#111217] hover:bg-white/90 aria-disabled:opacity-55"
           >
             <DownloadSimple className="size-4" weight="bold" aria-hidden="true" />
@@ -918,13 +918,13 @@ function YourCard({
         data-focal=""
         data-interactive=""
       >
-        <WrappedCard url={image} login={summary.login} format={format} year={summary.year} />
+        <RecapCard url={image} login={summary.login} format={format} year={summary.year} />
       </In>
     </div>
   );
 }
 
-interface WrappedStoryProps {
+interface RecapStoryProps {
   avatarUrl: string | null;
   isPreview?: boolean;
   login: string;
@@ -932,7 +932,7 @@ interface WrappedStoryProps {
   year: number;
 }
 
-function WrappedStory({ avatarUrl, isPreview = false, login, onClose, year }: WrappedStoryProps) {
+function RecapStory({ avatarUrl, isPreview = false, login, onClose, year }: RecapStoryProps) {
   const profileQuery = useQuery(profileQueryOptions(login));
   const dailyQuery = useQuery(profileDailyQueryOptions(login, year));
 
@@ -944,7 +944,7 @@ function WrappedStory({ avatarUrl, isPreview = false, login, onClose, year }: Wr
     if (profileQuery.data === undefined || dailyQuery.data === undefined) {
       return null;
     }
-    return buildWrappedSummary(profileQuery.data, dailyQuery.data, year);
+    return buildRecapSummary(profileQuery.data, dailyQuery.data, year);
   }, [dailyQuery.data, profileQuery.data, year]);
 
   const cards = useMemo(() => {
@@ -1186,7 +1186,7 @@ function WrappedStory({ avatarUrl, isPreview = false, login, onClose, year }: Wr
         event.preventDefault();
         close();
       }}
-      aria-label={`Tokenmaxxing Wrapped for ${login}`}
+      aria-label={`Tokenmaxxing Recap for ${login}`}
       data-closing={closing ? "true" : "false"}
       onKeyDown={onKeyDown}
       className="tm-overlay outline-none"
@@ -1214,7 +1214,7 @@ function WrappedStory({ avatarUrl, isPreview = false, login, onClose, year }: Wr
             <span className="sr-only" aria-live="polite">
               {card.label}, slide {safeIndex + 1} of {cards.length}
             </span>
-            <div className="tm-progress" role="group" aria-label="Wrapped slides">
+            <div className="tm-progress" role="group" aria-label="Recap slides">
               {cards.map((spec, idx) => {
                 const state =
                   idx < safeIndex || (isLast && idx === safeIndex)
@@ -1273,7 +1273,7 @@ function WrappedStory({ avatarUrl, isPreview = false, login, onClose, year }: Wr
                 <button
                   type="button"
                   onClick={close}
-                  aria-label="Close Wrapped"
+                  aria-label="Close Recap"
                   title="Close (Esc)"
                   className="tm-btn-press flex size-9 items-center justify-center text-white/75 hover:bg-white/10 hover:text-white"
                 >
@@ -1324,5 +1324,5 @@ function WrappedStory({ avatarUrl, isPreview = false, login, onClose, year }: Wr
   );
 }
 
-export { WrappedStory };
-export type { WrappedStoryProps };
+export { RecapStory };
+export type { RecapStoryProps };
