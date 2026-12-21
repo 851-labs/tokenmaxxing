@@ -27,7 +27,6 @@ function WrappedBanner({ onDismiss, onPlay, year }: WrappedBannerProps) {
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           <span className="shrink-0 text-xs font-semibold text-[#ff8c38]">{year} Wrapped</span>
-          <span className="truncate text-xs text-white/70">Your year in tokens, on one card.</span>
         </button>
 
         <div className="flex shrink-0 items-center gap-2">
