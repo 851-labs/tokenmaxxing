@@ -22,7 +22,7 @@ const boards = vi.fn(async () => [first, second]);
 const createBoard = vi.fn(async () => ({ id: "new" }));
 const standings = async () => ({
   metric: "tokens",
-  range: { firstDate: null, lastDate: "2026-12-21" },
+  range: { firstDate: "2026-10-23", lastDate: "2026-12-21" },
   inviteCode: "ABCDEF",
   entries: [
     { user: { login: "alex", avatarUrl: null }, totalTokens: 0, spendUsd: 0, activeDays: 1 },

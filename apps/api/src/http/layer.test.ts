@@ -601,7 +601,14 @@ describe("api wiring over real services", () => {
 
   afterEach(() => database.sqlite.close());
 
-  it("keeps board rankings and invite codes scoped to their members and owners", async () => {
+  it("keeps board rankings and invite codes scoped to their members and owners", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(new Date("2026-12-21T18:00:00Z"));
     const { sqlite } = database;
     for (const id of ["bea", "cy", "hidden"]) {
       seedUser(sqlite, { id, shadowBannedAt: id === "hidden" ? 1 : null });
@@ -656,7 +663,7 @@ describe("api wiring over real services", () => {
     await call("anonymous", "", undefined, 401);
     await call("user_1", "", { name: "  " }, 400);
     const { id } = await call("user_1", "", { name: " Example " });
-    const view = "/" + id + "?window=7d";
+    const view = "/" + id + "?window=2w";
     const manage = "/" + id + "/manage";
     expect(await call("cy")).toEqual([]);
     await call("cy", view, undefined, 403);
@@ -681,13 +688,13 @@ describe("api wiring over real services", () => {
     expect(await call("bea", view)).toMatchObject({
       inviteCode: null,
       metric: "tokens",
-      range: { firstDate: shiftDayKey(today, -6), lastDate: today },
+      range: { firstDate: shiftDayKey(today, -13), lastDate: today },
       entries: [
         { user: { login: "bea" }, totalTokens: 180, spendUsd: 18 },
         { user: { login: "alex" }, totalTokens: 140, activeDays: 1 },
       ],
     });
-    expect((await call("bea", "/" + id + "?window=30d")).entries[0]).toMatchObject({
+    expect((await call("bea", "/" + id + "?window=1m")).entries[0]).toMatchObject({
       totalTokens: 440,
     });
     // The same members rank differently by spend. Zero spend with activity
@@ -704,8 +711,34 @@ describe("api wiring over real services", () => {
         { user: { login: "absent" }, activeDays: 0, spendUsd: 0 },
       ],
     });
-    expect(await call("bea", "/" + id + "?window=all")).toMatchObject({
-      range: { firstDate: shiftDayKey(today, -14), lastDate: today },
+    for (const [window, firstDate] of [
+      ["1m", shiftDayKey(today, -29)],
+      ["2m", shiftDayKey(today, -59)],
+      ["3m", shiftDayKey(today, -89)],
+      ["6m", shiftDayKey(today, -181)],
+      ["ytd", "2026-01-01"],
+    ]) {
+      expect(await call("bea", "/" + id + "?window=" + window)).toMatchObject({
+        range: { firstDate, lastDate: today },
+      });
+    }
+    // Only a visible member can move the window. Once it shifts, the old
+    // first day must drop out of every member's totals.
+    const tomorrow = shiftDayKey(today, 1);
+    for (const userId of ["hidden", "cy"]) {
+      seedUsage(sqlite, { userId, deviceId: userId, date: tomorrow, totalTokens: 10 });
+    }
+    seedUsage(sqlite, {
+      userId: "user_1",
+      deviceId: "first",
+      date: shiftDayKey(today, -13),
+      totalTokens: 100,
+    });
+    expect((await call("bea", view)).entries[0]).toMatchObject({ totalTokens: 240 });
+    seedUsage(sqlite, { userId: "bea", deviceId: "bea", date: tomorrow, totalTokens: 10 });
+    expect(await call("bea", view)).toMatchObject({
+      range: { firstDate: shiftDayKey(today, -12), lastDate: tomorrow },
+      entries: [{ totalTokens: 190 }, { totalTokens: 140 }, { totalTokens: 0 }],
     });
     for (const command of [
       { action: "rotate" },

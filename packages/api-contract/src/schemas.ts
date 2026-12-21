@@ -594,8 +594,15 @@ const PrivateBoard = Schema.Struct({
 });
 type PrivateBoard = typeof PrivateBoard.Type;
 
+const ProfileDailyRange = Schema.Struct({
+  firstDate: Schema.String,
+  lastDate: Schema.String,
+});
+
+type ProfileDailyRange = typeof ProfileDailyRange.Type;
+
 const BoardStandings = Schema.Struct({
-  range: Schema.Struct({ firstDate: Schema.NullOr(Schema.String), lastDate: Schema.String }),
+  range: ProfileDailyRange,
   metric: LeaderboardMetric,
   entries: Schema.Array(UserUsageMetric),
   inviteCode: Schema.NullOr(Schema.String),
@@ -672,7 +679,7 @@ const StatsDailyModelPoint = Schema.Struct({
 type StatsDailyModelPoint = typeof StatsDailyModelPoint.Type;
 
 /**
- * The time ranges /stats and profiles offer: trailing day counts ending on
+ * The time ranges /stats, private boards and profiles offer: trailing day counts ending on
  * the latest day, or `ytd` (from Jan 1). /stats aggregates every one of them
  * server-side, since distinct user counts can't be summed from daily rows.
  */
@@ -834,13 +841,6 @@ const ProfileDailyRow = StatsDailyModelPoint.mapFields((fields) => ({
 }));
 
 type ProfileDailyRow = typeof ProfileDailyRow.Type;
-
-const ProfileDailyRange = Schema.Struct({
-  firstDate: Schema.String,
-  lastDate: Schema.String,
-});
-
-type ProfileDailyRange = typeof ProfileDailyRange.Type;
 
 const ProfileDailyResponse = Schema.Struct({
   days: Schema.Array(ProfileDailyRow),

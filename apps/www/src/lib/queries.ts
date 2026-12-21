@@ -1,5 +1,9 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
-import type { LeaderboardMetric, LeaderboardWindow } from "@tokenmaxxing/api-contract";
+import type {
+  LeaderboardMetric,
+  LeaderboardWindow,
+  UsageRangeId,
+} from "@tokenmaxxing/api-contract";
 
 import { fetchViewer, runApi } from "./api";
 
@@ -58,7 +62,7 @@ function boardsQueryOptions(viewer: string) {
 function standingsQueryOptions(
   viewer: string,
   id: string,
-  window: LeaderboardWindow,
+  window: UsageRangeId,
   metric: LeaderboardMetric,
 ) {
   return queryOptions({

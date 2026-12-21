@@ -1436,9 +1436,12 @@
             "schema": {
               "type": "string",
               "enum": [
-                "all",
-                "30d",
-                "7d"
+                "2w",
+                "1m",
+                "2m",
+                "3m",
+                "6m",
+                "ytd"
               ]
             },
             "required": true
@@ -1457,14 +1460,7 @@
                       "type": "object",
                       "properties": {
                         "firstDate": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": "string"
                         },
                         "lastDate": {
                           "type": "string"

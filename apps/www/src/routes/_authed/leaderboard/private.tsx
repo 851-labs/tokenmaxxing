@@ -1,11 +1,7 @@
 import { Plus, UsersThree, UserPlus, SignOut, Gear, Key } from "@phosphor-icons/react/ssr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import type {
-  LeaderboardMetric,
-  LeaderboardWindow,
-  PrivateBoard,
-} from "@tokenmaxxing/api-contract";
+import type { LeaderboardMetric, PrivateBoard, UsageRangeId } from "@tokenmaxxing/api-contract";
 import { useState } from "react";
 
 import { Button } from "../../../components/ui/button";
@@ -21,6 +17,7 @@ import {
   queryKeys,
 } from "../../../lib/queries";
 import { pageHead } from "../../../lib/seo";
+import { DEFAULT_USAGE_RANGE, USAGE_RANGE_MENU_OPTIONS } from "../../../lib/usage-ranges";
 import { BoardDialog, type Panel } from "./-board-dialog";
 import { Standings } from "./-standings";
 
@@ -44,7 +41,7 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
   const boards = useQuery(boardsQueryOptions(viewerId));
   const [selected, select] = useState<string>();
   const [dialog, setDialog] = useState<{ panel: Panel; boardId: string | undefined } | null>(null);
-  const [range, setRange] = useState<LeaderboardWindow>("30d");
+  const [range, setRange] = useState<UsageRangeId>(DEFAULT_USAGE_RANGE);
   const [metric, setMetric] = useState<LeaderboardMetric>("tokens");
   const board = boards.data?.find((b) => b.id === selected) ?? boards.data?.[0];
   // A background list refresh must never retarget a confirmation or expose
@@ -142,9 +139,7 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
                 span={
                   standings.isPlaceholderData
                     ? "Updating…"
-                    : data.range.firstDate
-                      ? formatDayRange(data.range.firstDate, data.range.lastDate)
-                      : "All time"
+                    : formatDayRange(data.range.firstDate, data.range.lastDate)
                 }
               >
                 <FilterMenu
@@ -160,11 +155,7 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
                   label="Time range"
                   value={range}
                   onChange={setRange}
-                  options={[
-                    { value: "7d", label: "Last 7 days" },
-                    { value: "30d", label: "Last 30 days" },
-                    { value: "all", label: "All time" },
-                  ]}
+                  options={USAGE_RANGE_MENU_OPTIONS}
                 />
               </FilterBar>
               <div aria-busy={standings.isPlaceholderData} className="aria-busy:opacity-60">

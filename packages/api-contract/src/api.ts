@@ -52,6 +52,7 @@ import {
   StatsResponse,
   UsageCheckInInput,
   UsageCheckInResponse,
+  UsageRangeId,
   SyncUsageInput,
   SyncUsageResponse,
   TokenId,
@@ -136,7 +137,7 @@ class MeGroup extends HttpApiGroup.make("me")
   .add(
     HttpApiEndpoint.get("standings", "/me/boards/:id", {
       params: { id: Schema.String },
-      query: { metric: Schema.optionalKey(LeaderboardMetric), window: LeaderboardWindow },
+      query: { metric: Schema.optionalKey(LeaderboardMetric), window: UsageRangeId },
       success: BoardStandings,
       error: Forbidden,
     }),

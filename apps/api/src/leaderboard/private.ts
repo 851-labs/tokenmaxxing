@@ -3,7 +3,8 @@ import {
   Forbidden,
   type BoardAction,
   type BoardStandings,
-  type LeaderboardWindow,
+  usageRangeWindow,
+  type UsageRangeId,
   type LeaderboardMetric,
   type PrivateBoard,
 } from "@tokenmaxxing/api-contract";
@@ -13,14 +14,13 @@ import {
   usageDays,
   users,
 } from "@tokenmaxxing/db";
-import { and, asc, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { Drizzle } from "../database";
-import { latestUsageDateKey, utcDayKey } from "../date-keys";
+import { latestUsageDateKey, utcDayKey, yearStartDayKey } from "../date-keys";
 import { publicUserColumns } from "../public-user";
 import { usageAggregates, usageMetric } from "../usage/aggregates";
-import { leaderboardWindowStart } from "../usage/ranking";
 import { visibleUsageFilter } from "../usage/visible";
 
 interface BoardServiceShape {
@@ -28,7 +28,7 @@ interface BoardServiceShape {
   standings(
     viewer: string,
     id: string,
-    window: LeaderboardWindow,
+    window: UsageRangeId,
     metric: LeaderboardMetric,
   ): Effect.Effect<BoardStandings, Forbidden>;
   create(viewer: string, name: string): Effect.Effect<{ id: string }, BadRequest>;
@@ -79,10 +79,10 @@ const BoardServiceLive = Layer.effect(
 
       standings: Effect.fn("BoardService.standings")(function* (viewer, id, window, metric) {
         const now = new Date();
-        const bounds = {
-          since: leaderboardWindowStart(window, now),
-          until: latestUsageDateKey(now),
-        };
+        const firstDate = yearStartDayKey(now);
+        const until = latestUsageDateKey(now);
+        const normal = usageRangeWindow({ firstDate, lastDate: utcDayKey(now) }, window);
+        const ahead = usageRangeWindow({ firstDate, lastDate: until }, window);
         const rows = yield* database
           .use((db) => {
             const allowed = db
@@ -98,8 +98,25 @@ const BoardServiceLive = Layer.effect(
                   visibleViewer(viewer),
                 ),
               );
-            // A single membership-scoped read. Keep inactive members at zero and
-            // reuse the public usage window, future-date ceiling and moderation rules.
+            // Like profiles, end on UTC today unless a visible member has already
+            // synced the next local day. Shift the lower bound for the entire board
+            // in the same read so a two-week window never counts fifteen days.
+            const nextDay = db
+              .select({ id: members.userId })
+              .from(members)
+              .innerJoin(users, eq(users.id, members.userId))
+              .innerJoin(usageDays, eq(usageDays.userId, members.userId))
+              .where(
+                and(
+                  inArray(members.boardId, allowed),
+                  isNull(users.shadowBannedAt),
+                  eq(usageDays.date, until),
+                ),
+              );
+            const since =
+              normal.firstDate === ahead.firstDate
+                ? normal.firstDate
+                : sql<string>`case when ${exists(nextDay)} then ${ahead.firstDate} else ${normal.firstDate} end`;
             return db
               .select({
                 inviteCode: sql<
@@ -109,13 +126,19 @@ const BoardServiceLive = Layer.effect(
                 totalTokens: usageAggregates.totalTokens(),
                 spendUsd: usageAggregates.spendUsd(),
                 activeDays: usageAggregates.activeDays(),
-                firstDate: usageAggregates.firstDate(),
                 lastDate: usageAggregates.lastDate(),
               })
               .from(members)
               .innerJoin(boards, eq(boards.id, members.boardId))
               .innerJoin(users, eq(users.id, members.userId))
-              .leftJoin(usageDays, and(eq(usageDays.userId, users.id), visibleUsageFilter(bounds)))
+              .leftJoin(
+                usageDays,
+                and(
+                  eq(usageDays.userId, users.id),
+                  visibleUsageFilter({ until }),
+                  gte(usageDays.date, since),
+                ),
+              )
               .where(and(inArray(members.boardId, allowed), isNull(users.shadowBannedAt)))
               .groupBy(users.id)
               .orderBy(
@@ -126,15 +149,8 @@ const BoardServiceLive = Layer.effect(
           })
           .pipe(Effect.orDie);
         if (!rows[0]) return yield* Effect.fail(new Forbidden());
-        // Include an ahead-of-UTC local day only when it actually contributed.
-        let firstDate = bounds.since;
-        let lastDate = utcDayKey(now);
-        for (const row of rows) {
-          if (row.firstDate && (!firstDate || row.firstDate < firstDate)) firstDate = row.firstDate;
-          if (row.lastDate && row.lastDate > lastDate) lastDate = row.lastDate;
-        }
         return {
-          range: { firstDate, lastDate },
+          range: rows.some((row) => row.lastDate === until) ? ahead : normal,
           metric,
           inviteCode: rows[0].inviteCode,
           entries: rows.map(({ user, activeDays, lastDate, totalTokens, spendUsd }) => ({
