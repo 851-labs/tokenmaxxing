@@ -18,7 +18,9 @@ import { useState } from "react";
 
 import { Button } from "../../../components/ui/button";
 import { ErrorText } from "../../../components/ui/error-text";
-import { SegmentedControl } from "../../../components/ui/segmented-control";
+import { FilterBar } from "../../../components/filter-bar";
+import { FilterMenu } from "../../../components/filter-menu";
+import { formatDayRange } from "../../../lib/format";
 import { cn } from "../../../lib/cn";
 import {
   boardsQueryOptions,
@@ -49,12 +51,19 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
   const client = useQueryClient();
   const boards = useQuery(boardsQueryOptions(viewerId));
   const [selected, select] = useState<string>();
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [dialog, setDialog] = useState<{ panel: Panel; boardId: string | undefined } | null>(null);
   const [range, setRange] = useState<LeaderboardWindow>("30d");
   const [metric, setMetric] = useState<LeaderboardMetric>("tokens");
   const board = boards.data?.find((b) => b.id === selected) ?? boards.data?.[0];
+  // A background list refresh must never retarget a confirmation or expose
+  // a different board's invite code if the selected board disappears.
+  const setPanel = (panel: Panel | null, id = dialog?.boardId ?? board?.id) => {
+    setDialog(
+      panel ? { panel, boardId: panel === "create" || panel === "join" ? undefined : id } : null,
+    );
+  };
   const standings = useQuery({
-    ...standingsQueryOptions(viewerId, board?.id ?? "", range),
+    ...standingsQueryOptions(viewerId, board?.id ?? "", range, metric),
     enabled: !!board,
     // Keep the controls mounted during window changes, never across boards.
     placeholderData: (previous, query) => (query?.queryKey[3] === board?.id ? previous : undefined),
@@ -62,7 +71,7 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
   const data = standings.isError ? undefined : standings.data;
   const owner = !!data?.inviteCode;
   const refresh = async (id?: string) => {
-    const membershipChanged = panel === "delete" || panel === "leave" || !!id;
+    const membershipChanged = dialog?.panel === "delete" || dialog?.panel === "leave" || !!id;
     await client.invalidateQueries({
       queryKey: queryKeys.boards(viewerId),
       exact: membershipChanged,
@@ -72,7 +81,7 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
 
   return (
     <div className="min-h-[64vh] pb-10">
-      <header className="flex flex-wrap items-end justify-between gap-4 px-4 pt-8 pb-6 sm:px-6">
+      <header className="flex flex-wrap items-end justify-between gap-4 px-4 pt-8 pb-6">
         <div>
           <Link
             className="text-sm text-muted-foreground hover:text-foreground"
@@ -116,7 +125,7 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
             <Loading />
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
                 <p className="text-sm text-muted-foreground">
                   {data.entries.length} {data.entries.length === 1 ? "member" : "members"} · Owned
                   by {owner ? "you" : "@" + board.owner}
@@ -145,38 +154,44 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
                   )}
                 </div>
               </div>
-              <Standings
-                entries={data.entries}
-                login={login}
-                metric={metric}
-                owner={board.owner}
-                controls={
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-5 sm:px-6">
-                    <h2 className="text-lg font-semibold tracking-tight">Standings</h2>
-                    <div className="flex flex-wrap gap-2">
-                      <SegmentedControl
-                        label="Rank by"
-                        value={metric}
-                        onChange={setMetric}
-                        options={[
-                          { value: "tokens", label: "Tokens" },
-                          { value: "spend", label: "Spend" },
-                        ]}
-                      />
-                      <SegmentedControl
-                        label="Time window"
-                        value={range}
-                        onChange={setRange}
-                        options={[
-                          { value: "7d", label: "7 days" },
-                          { value: "30d", label: "30 days" },
-                          { value: "all", label: "All time" },
-                        ]}
-                      />
-                    </div>
-                  </div>
+              <FilterBar
+                hideSpanWhenNarrow
+                span={
+                  standings.isPlaceholderData
+                    ? "Updating…"
+                    : data.range.firstDate
+                      ? formatDayRange(data.range.firstDate, data.range.lastDate)
+                      : "All time"
                 }
-              />
+              >
+                <FilterMenu
+                  label="Rank by"
+                  value={metric}
+                  onChange={setMetric}
+                  options={[
+                    { value: "tokens", label: "Tokens" },
+                    { value: "spend", label: "Spend" },
+                  ]}
+                />
+                <FilterMenu
+                  label="Time range"
+                  value={range}
+                  onChange={setRange}
+                  options={[
+                    { value: "7d", label: "Last 7 days" },
+                    { value: "30d", label: "Last 30 days" },
+                    { value: "all", label: "All time" },
+                  ]}
+                />
+              </FilterBar>
+              <div aria-busy={standings.isPlaceholderData} className="aria-busy:opacity-60">
+                <Standings
+                  entries={data.entries}
+                  login={login}
+                  metric={data.metric}
+                  owner={board.owner}
+                />
+              </div>
               {data.entries.length === 1 && owner ? (
                 <div className="px-4 py-6 text-center text-sm text-muted-foreground">
                   You’re the first member.{" "}
@@ -189,22 +204,21 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
                   </Button>
                 </div>
               ) : null}
-              <p className="flex items-start gap-2 px-4 pt-5 text-xs text-muted-foreground sm:px-6">
-                <LockSimple className="size-4 shrink-0" />
-                Only members can see this board. Joining doesn’t change your public profile or usage
-                history.
-              </p>
             </>
           )}
         </>
       )}
-      {panel && (
+      {dialog && (
         <BoardDialog
-          key={panel}
-          panel={panel}
+          key={dialog.panel}
+          panel={dialog.panel}
           setPanel={setPanel}
-          board={board}
-          data={data}
+          board={dialog.boardId === board?.id ? board : undefined}
+          data={dialog.boardId === board?.id ? data : undefined}
+          unavailable={
+            boards.isError ||
+            (!!dialog.boardId && (board?.id !== dialog.boardId || standings.isError))
+          }
           refresh={refresh}
         />
       )}
@@ -222,10 +236,7 @@ function BoardTabs({
   select: (id: string) => void;
 }) {
   return (
-    <nav
-      aria-label="Your boards"
-      className="flex flex-wrap gap-x-6 border-y border-border px-4 sm:px-6"
-    >
+    <nav aria-label="Your boards" className="flex flex-wrap gap-x-6 border-y border-border px-4">
       {boards.map((b) => (
         <button
           key={b.id}

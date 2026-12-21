@@ -1419,6 +1419,18 @@
             "required": true
           },
           {
+            "name": "metric",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "spend",
+                "tokens"
+              ]
+            },
+            "required": false
+          },
+          {
             "name": "window",
             "in": "query",
             "schema": {
@@ -1441,6 +1453,36 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "range": {
+                      "type": "object",
+                      "properties": {
+                        "firstDate": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lastDate": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "firstDate",
+                        "lastDate"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "metric": {
+                      "type": "string",
+                      "enum": [
+                        "spend",
+                        "tokens"
+                      ]
+                    },
                     "entries": {
                       "type": "array",
                       "items": {
@@ -1558,6 +1600,8 @@
                     }
                   },
                   "required": [
+                    "range",
+                    "metric",
                     "entries",
                     "inviteCode"
                   ],

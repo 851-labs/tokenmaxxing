@@ -55,10 +55,16 @@ function boardsQueryOptions(viewer: string) {
   });
 }
 
-function standingsQueryOptions(viewer: string, id: string, window: LeaderboardWindow) {
+function standingsQueryOptions(
+  viewer: string,
+  id: string,
+  window: LeaderboardWindow,
+  metric: LeaderboardMetric,
+) {
   return queryOptions({
-    queryKey: [...queryKeys.boards(viewer), id, window],
-    queryFn: () => runApi((client) => client.me.standings({ params: { id }, query: { window } })),
+    queryKey: [...queryKeys.boards(viewer), id, window, metric],
+    queryFn: () =>
+      runApi((client) => client.me.standings({ params: { id }, query: { window, metric } })),
     gcTime: 0,
     retry: false,
     refetchInterval: 30000,

@@ -136,7 +136,7 @@ class MeGroup extends HttpApiGroup.make("me")
   .add(
     HttpApiEndpoint.get("standings", "/me/boards/:id", {
       params: { id: Schema.String },
-      query: { window: LeaderboardWindow },
+      query: { metric: Schema.optionalKey(LeaderboardMetric), window: LeaderboardWindow },
       success: BoardStandings,
       error: Forbidden,
     }),

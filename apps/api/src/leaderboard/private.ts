@@ -4,6 +4,7 @@ import {
   type BoardAction,
   type BoardStandings,
   type LeaderboardWindow,
+  type LeaderboardMetric,
   type PrivateBoard,
 } from "@tokenmaxxing/api-contract";
 import {
@@ -16,9 +17,9 @@ import { and, asc, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-or
 import { Context, Effect, Layer } from "effect";
 
 import { Drizzle } from "../database";
-import { latestUsageDateKey } from "../date-keys";
+import { latestUsageDateKey, utcDayKey } from "../date-keys";
 import { publicUserColumns } from "../public-user";
-import { usageAggregates } from "../usage/aggregates";
+import { usageAggregates, usageMetric } from "../usage/aggregates";
 import { leaderboardWindowStart } from "../usage/ranking";
 import { visibleUsageFilter } from "../usage/visible";
 
@@ -28,6 +29,7 @@ interface BoardServiceShape {
     viewer: string,
     id: string,
     window: LeaderboardWindow,
+    metric: LeaderboardMetric,
   ): Effect.Effect<BoardStandings, Forbidden>;
   create(viewer: string, name: string): Effect.Effect<{ id: string }, BadRequest>;
   join(viewer: string, code: string): Effect.Effect<{ id: string }, BadRequest>;
@@ -46,6 +48,11 @@ function inviteCode() {
     .toUpperCase();
 }
 
+// Hidden accounts must not retain invisible access to a group's roster.
+function visibleViewer(viewer: string) {
+  return sql`exists (select 1 from users where id = ${viewer} and shadow_banned_at is null)`;
+}
+
 const BoardServiceLive = Layer.effect(
   BoardService,
   Effect.gen(function* () {
@@ -59,12 +66,18 @@ const BoardServiceLive = Layer.effect(
               .from(members)
               .innerJoin(boards, eq(boards.id, members.boardId))
               .innerJoin(users, eq(boards.ownerId, users.id))
-              .where(eq(members.userId, viewer))
+              .where(
+                and(
+                  eq(members.userId, viewer),
+                  isNull(users.shadowBannedAt),
+                  visibleViewer(viewer),
+                ),
+              )
               .orderBy(asc(boards.name), asc(boards.id)),
           )
           .pipe(Effect.orDie),
 
-      standings: Effect.fn("BoardService.standings")(function* (viewer, id, window) {
+      standings: Effect.fn("BoardService.standings")(function* (viewer, id, window, metric) {
         const now = new Date();
         const bounds = {
           since: leaderboardWindowStart(window, now),
@@ -75,7 +88,16 @@ const BoardServiceLive = Layer.effect(
             const allowed = db
               .select({ id: members.boardId })
               .from(members)
-              .where(and(eq(members.userId, viewer), eq(members.boardId, id)));
+              .innerJoin(boards, eq(boards.id, members.boardId))
+              .innerJoin(users, eq(boards.ownerId, users.id))
+              .where(
+                and(
+                  eq(members.userId, viewer),
+                  eq(members.boardId, id),
+                  isNull(users.shadowBannedAt),
+                  visibleViewer(viewer),
+                ),
+              );
             // A single membership-scoped read. Keep inactive members at zero and
             // reuse the public usage window, future-date ceiling and moderation rules.
             return db
@@ -87,6 +109,7 @@ const BoardServiceLive = Layer.effect(
                 totalTokens: usageAggregates.totalTokens(),
                 spendUsd: usageAggregates.spendUsd(),
                 activeDays: usageAggregates.activeDays(),
+                firstDate: usageAggregates.firstDate(),
                 lastDate: usageAggregates.lastDate(),
               })
               .from(members)
@@ -95,11 +118,24 @@ const BoardServiceLive = Layer.effect(
               .leftJoin(usageDays, and(eq(usageDays.userId, users.id), visibleUsageFilter(bounds)))
               .where(and(inArray(members.boardId, allowed), isNull(users.shadowBannedAt)))
               .groupBy(users.id)
-              .orderBy(desc(usageAggregates.totalTokens()), asc(users.id));
+              .orderBy(
+                desc(usageMetric(metric)),
+                desc(sql`${usageAggregates.activeDays()} > 0`),
+                asc(users.id),
+              );
           })
           .pipe(Effect.orDie);
         if (!rows[0]) return yield* Effect.fail(new Forbidden());
+        // Include an ahead-of-UTC local day only when it actually contributed.
+        let firstDate = bounds.since;
+        let lastDate = utcDayKey(now);
+        for (const row of rows) {
+          if (row.firstDate && (!firstDate || row.firstDate < firstDate)) firstDate = row.firstDate;
+          if (row.lastDate && row.lastDate > lastDate) lastDate = row.lastDate;
+        }
         return {
+          range: { firstDate, lastDate },
+          metric,
           inviteCode: rows[0].inviteCode,
           entries: rows.map(({ user, activeDays, lastDate, totalTokens, spendUsd }) => ({
             user,
@@ -117,6 +153,16 @@ const BoardServiceLive = Layer.effect(
           return yield* Effect.fail(
             new BadRequest({ message: "Use a board name between 1 and 48 characters." }),
           );
+        const [account] = yield* database
+          .use((db) =>
+            db
+              .select({ id: users.id })
+              .from(users)
+              .where(and(eq(users.id, viewer), isNull(users.shadowBannedAt))),
+          )
+          .pipe(Effect.orDie);
+        if (!account)
+          return yield* Effect.fail(new BadRequest({ message: "Unable to create a board." }));
         const id = crypto.randomUUID();
         yield* database
           .use((db) =>
@@ -136,7 +182,9 @@ const BoardServiceLive = Layer.effect(
           .use((db) =>
             db.all<{ id: string }>(sql`
               insert into board_members (board_id, user_id)
-              select id, ${viewer} from private_boards where invite_code = ${normalized}
+              select b.id, ${viewer} from private_boards b
+              join users u on u.id = b.owner_id
+              where b.invite_code = ${normalized} and u.shadow_banned_at is null and ${visibleViewer(viewer)}
               on conflict (board_id, user_id) do update set user_id = excluded.user_id
               returning board_id as id
             `),
@@ -150,7 +198,7 @@ const BoardServiceLive = Layer.effect(
       }),
 
       manage: Effect.fn("BoardService.manage")(function* (viewer, id, command) {
-        const owned = and(eq(boards.id, id), eq(boards.ownerId, viewer));
+        const owned = and(eq(boards.id, id), eq(boards.ownerId, viewer), visibleViewer(viewer));
         const changed = yield* database
           .use(async (db) => {
             switch (command.action) {

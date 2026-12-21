@@ -663,12 +663,25 @@ describe("api wiring over real services", () => {
     await call("cy", "/join", { code: id }, 400);
     const { inviteCode } = await call("user_1", view);
     expect(inviteCode).toBeTruthy();
+    await call("hidden", "/join", { code: inviteCode }, 400);
+    await call("hidden", "", { name: "Hidden" }, 400);
+    sqlite.exec("update users set shadow_banned_at = null where id = 'hidden'");
     for (const member of ["bea", "bea", "hidden"]) {
       expect(await call(member, "/join", { code: inviteCode.toLowerCase() })).toEqual({ id });
     }
+    sqlite.exec("update users set shadow_banned_at = 1 where id = 'hidden'");
+    expect(await call("hidden")).toEqual([]);
+    await call("hidden", view, undefined, 403);
+    sqlite.exec("update users set shadow_banned_at = 1 where id = 'user_1'");
+    expect(await call("bea")).toEqual([]);
+    await call("cy", "/join", { code: inviteCode }, 400);
+    await call("bea", view, undefined, 403);
+    sqlite.exec("update users set shadow_banned_at = null where id = 'user_1'");
     expect(await call("bea")).toEqual([{ id, name: "Example", owner: "alex" }]);
     expect(await call("bea", view)).toMatchObject({
       inviteCode: null,
+      metric: "tokens",
+      range: { firstDate: shiftDayKey(today, -6), lastDate: today },
       entries: [
         { user: { login: "bea" }, totalTokens: 180, spendUsd: 18 },
         { user: { login: "alex" }, totalTokens: 140, activeDays: 1 },
@@ -676,6 +689,23 @@ describe("api wiring over real services", () => {
     });
     expect((await call("bea", "/" + id + "?window=30d")).entries[0]).toMatchObject({
       totalTokens: 440,
+    });
+    // The same members rank differently by spend. Zero spend with activity
+    // still ranks above an account with no synced usage.
+    sqlite.exec("update usage_days set cost_usd = 0 where user_id = 'bea'");
+    seedUser(sqlite, { id: "absent" });
+    seedSession(sqlite, await Effect.runPromise(sha256Hex("absent")), "absent");
+    await call("absent", "/join", { code: inviteCode });
+    expect(await call("bea", view + "&metric=spend")).toMatchObject({
+      metric: "spend",
+      entries: [
+        { user: { login: "alex" }, spendUsd: 12 },
+        { user: { login: "bea" }, activeDays: 1, spendUsd: 0 },
+        { user: { login: "absent" }, activeDays: 0, spendUsd: 0 },
+      ],
+    });
+    expect(await call("bea", "/" + id + "?window=all")).toMatchObject({
+      range: { firstDate: shiftDayKey(today, -14), lastDate: today },
     });
     for (const command of [
       { action: "rotate" },
@@ -699,7 +729,7 @@ describe("api wiring over real services", () => {
     await call("cy", view, undefined, 403);
     await call("user_1", manage, { action: "delete" });
     expect(await call("user_1")).toEqual([]);
-    expect(await call("hidden")).toEqual([]);
+    expect(await call("absent")).toEqual([]);
   });
 
   it("guards session endpoints and resolves the session cookie", async () => {

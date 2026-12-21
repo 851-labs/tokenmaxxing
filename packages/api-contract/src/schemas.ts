@@ -595,6 +595,8 @@ const PrivateBoard = Schema.Struct({
 type PrivateBoard = typeof PrivateBoard.Type;
 
 const BoardStandings = Schema.Struct({
+  range: Schema.Struct({ firstDate: Schema.NullOr(Schema.String), lastDate: Schema.String }),
+  metric: LeaderboardMetric,
   entries: Schema.Array(UserUsageMetric),
   inviteCode: Schema.NullOr(Schema.String),
 });

@@ -26,11 +26,12 @@ interface Props {
   board: PrivateBoard | undefined;
   data: BoardStandings | undefined;
   panel: Panel;
-  setPanel: (panel: Panel | null) => void;
+  setPanel: (panel: Panel | null, id?: string) => void;
+  unavailable: boolean;
   refresh: (id?: string) => Promise<void>;
 }
 
-function BoardDialog({ board, data, panel, setPanel, refresh }: Props) {
+function BoardDialog({ board, data, panel, setPanel, refresh, unavailable }: Props) {
   const [input, setInput] = useState("");
   const [remove, setRemove] = useState<string>();
   const [manual, setManual] = useState(false);
@@ -59,7 +60,7 @@ function BoardDialog({ board, data, panel, setPanel, refresh }: Props) {
         (typeof command === "object" &&
           (command.action === "rotate" || command.action === "remove"))
       )
-        setPanel("invite");
+        setPanel("invite", result?.id);
       else close();
     },
   });
@@ -122,6 +123,12 @@ function BoardDialog({ board, data, panel, setPanel, refresh }: Props) {
               </Button>
             </div>
           </form>
+        ) : unavailable || !board ? (
+          <ErrorText>
+            This board is unavailable. Close this dialog and refresh your boards.
+          </ErrorText>
+        ) : !data ? (
+          <p role="status">Loading board…</p>
         ) : confirm ? (
           <div className="space-y-4">
             {remove && (
@@ -174,7 +181,7 @@ function BoardDialog({ board, data, panel, setPanel, refresh }: Props) {
               </Button>
             </div>
           ) : (
-            <p role="status">Loading invite code…</p>
+            <ErrorText>Only the board owner can share an invite code.</ErrorText>
           )
         ) : (
           <div>

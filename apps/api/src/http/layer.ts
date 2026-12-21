@@ -169,6 +169,7 @@ const meHandlers = HttpApiBuilder.group(TokenmaxxingApi, "me", (handlers) =>
           (yield* CurrentUser).id,
           params.id,
           query.window,
+          query.metric ?? "tokens",
         );
       }),
     )

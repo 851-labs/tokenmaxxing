@@ -1,8 +1,9 @@
 import { CrownSimple } from "@phosphor-icons/react/ssr";
 import { Link } from "@tanstack/react-router";
 import type { BoardStandings, LeaderboardMetric } from "@tokenmaxxing/api-contract";
-import type { ReactNode } from "react";
 
+import { AnimatedNumber } from "../../../components/animated-value";
+import { StatCard } from "../../../components/stat-card";
 import { Avatar } from "../../../components/ui/avatar";
 import { cn } from "../../../lib/cn";
 import { formatInteger, formatTokens, formatUsd } from "../../../lib/format";
@@ -12,55 +13,31 @@ interface StandingsProps {
   login: string;
   owner: string;
   metric: LeaderboardMetric;
-  controls: ReactNode;
 }
 
-function Standings({ entries, login, owner, metric, controls }: StandingsProps) {
+function Standings({ entries: rows, login, owner, metric }: StandingsProps) {
   const tokens = metric === "tokens";
   const key = tokens ? "totalTokens" : "spendUsd";
-  const rows = tokens ? entries : entries.toSorted((a, b) => b.spendUsd - a.spendUsd);
   const totalTokens = rows.reduce((sum, row) => sum + row.totalTokens, 0);
   const spend = rows.reduce((sum, row) => sum + row.spendUsd, 0);
   const total = tokens ? totalTokens : spend;
   const mine = rows.findIndex((row) => row.user.login === login);
-  const rank = (i: number) => (rows[i]?.[key] ? "#" + formatInteger(i + 1) : "—");
-  const stats = [
-    ["Your rank", rank(mine)],
-    [
-      tokens ? "Your tokens" : "Your spend",
-      tokens ? formatTokens(rows[mine]?.totalTokens ?? 0) : formatUsd(rows[mine]?.spendUsd ?? 0),
-    ],
-    ["Group tokens", formatTokens(totalTokens)],
-    ["Group spend", formatUsd(spend)],
-  ] as const;
-
+  const rank = (i: number) => (rows[i]?.activeDays ? "#" + formatInteger(i + 1) : "—");
   return (
     <>
-      <dl className="grid grid-cols-2 border-y border-border bg-muted/30 sm:grid-cols-4">
-        {stats.map(([label, value], i) => (
-          <div
-            key={label}
-            className={cn(
-              "border-border px-4 py-4 sm:px-6",
-              i % 2 === 1 && "border-l",
-              i === 2 && "sm:border-l",
-              i < 2 && "max-sm:border-b",
-            )}
-          >
-            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-            <dd
-              className={cn(
-                "mt-1 font-mono text-xl tracking-tight sm:text-2xl",
-                i === 0 && "text-recap-accent",
-              )}
-            >
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {controls}
-      <table className="w-full table-fixed text-left text-sm">
+      <div className="grid grid-cols-2 gap-px bg-border lg:grid-cols-4">
+        <StatCard label="Your rank" value={rank(mine)} />
+        <StatCard
+          label={tokens ? "Your tokens" : "Your spend"}
+          value={<AnimatedNumber kind={tokens ? "tokens" : "usd"} value={rows[mine]?.[key] ?? 0} />}
+        />
+        <StatCard
+          label="Group tokens"
+          value={<AnimatedNumber kind="tokens" value={totalTokens} />}
+        />
+        <StatCard label="Group spend" value={<AnimatedNumber kind="usd" value={spend} />} />
+      </div>
+      <table aria-label="Standings" className="w-full table-fixed text-left text-sm">
         <thead className="border-y border-border bg-muted/50 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
           <tr>
             <th scope="col" className="w-10 py-2 pl-3 font-normal sm:w-20 sm:pl-6">
