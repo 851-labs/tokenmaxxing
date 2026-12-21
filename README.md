@@ -20,7 +20,7 @@
   <a href="https://github.com/851-labs/tokenmaxxing">
     <img src="https://img.shields.io/github/stars/851-labs/tokenmaxxing?style=flat" alt="GitHub stars">
   </a>
-  <a href="https://discord.gg/WzX6BpfaRH">
+  <a href="https://discord.gg/4UXtXAfHrn">
     <img src="https://img.shields.io/badge/Discord-5865F2?logo=discord&logoColor=white&style=flat" alt="Join the tokenmaxxing Discord">
   </a>
   <a href="LICENSE">
@@ -195,7 +195,7 @@ import `vite-plus/test` and run on Vite+'s bundled Vitest version.
 
 ## Support
 
-Join the [Discord](https://discord.gg/WzX6BpfaRH), follow
+Join the [Discord](https://discord.gg/4UXtXAfHrn), follow
 [@pondorasti](https://x.com/pondorasti), or
 [open an issue](https://github.com/851-labs/tokenmaxxing/issues).
 If you like tokenmaxxing, please consider giving the project a star.

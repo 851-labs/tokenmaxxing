@@ -10,7 +10,7 @@ const SITE_DESCRIPTION = "The best place to track token usage.";
 const GITHUB_REPO = "851-labs/tokenmaxxing";
 const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 const CHANGELOG_URL = `${GITHUB_URL}/blob/main/CHANGELOG.md`;
-const DISCORD_URL = "https://discord.gg/WzX6BpfaRH";
+const DISCORD_URL = "https://discord.gg/4UXtXAfHrn";
 const X_URL = "https://x.com/pondorasti";
 const CCUSAGE_URL = "https://ccusage.com/";
 
