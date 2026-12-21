@@ -168,12 +168,7 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
                 />
               </FilterBar>
               <div aria-busy={standings.isPlaceholderData} className="aria-busy:opacity-60">
-                <Standings
-                  entries={data.entries}
-                  login={login}
-                  metric={data.metric}
-                  owner={board.owner}
-                />
+                <Standings entries={data.entries} login={login} metric={data.metric} />
               </div>
               {data.entries.length === 1 && owner ? (
                 <div className="px-4 py-6 text-center text-sm text-muted-foreground">

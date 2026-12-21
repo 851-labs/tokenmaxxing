@@ -1,4 +1,3 @@
-import { CrownSimple } from "@phosphor-icons/react/ssr";
 import { Link } from "@tanstack/react-router";
 import type { BoardStandings, LeaderboardMetric } from "@tokenmaxxing/api-contract";
 
@@ -11,11 +10,10 @@ import { formatInteger, formatTokens, formatUsd } from "../../../lib/format";
 interface StandingsProps {
   entries: BoardStandings["entries"];
   login: string;
-  owner: string;
   metric: LeaderboardMetric;
 }
 
-function Standings({ entries: rows, login, owner, metric }: StandingsProps) {
+function Standings({ entries: rows, login, metric }: StandingsProps) {
   const tokens = metric === "tokens";
   const key = tokens ? "totalTokens" : "spendUsd";
   const totalTokens = rows.reduce((sum, row) => sum + row.totalTokens, 0);
@@ -87,24 +85,15 @@ function Standings({ entries: rows, login, owner, metric }: StandingsProps) {
                   {rank(i)}
                 </td>
                 <th scope="row" className="py-3 pr-1 font-normal">
-                  <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                    <Link
-                      to="/$user"
-                      params={{ user: user.login }}
-                      className="flex min-w-0 items-center gap-2 hover:underline sm:gap-3"
-                    >
-                      <Avatar size={26} src={user.avatarUrl} />
-                      <span className="truncate">{user.login}</span>
-                    </Link>
-                    {user.login === owner && (
-                      <CrownSimple
-                        aria-label="Board owner"
-                        weight="fill"
-                        className="size-4 shrink-0 text-muted-foreground"
-                      />
-                    )}
-                    {self && <span className="text-xs text-recap-accent">You</span>}
-                  </div>
+                  <Link
+                    to="/$user"
+                    params={{ user: user.login }}
+                    aria-label={self ? `${user.login} (you)` : undefined}
+                    className="flex w-fit max-w-full items-center gap-2 hover:underline sm:gap-3"
+                  >
+                    <Avatar size={26} src={user.avatarUrl} />
+                    <span className="truncate">{user.login}</span>
+                  </Link>
                 </th>
                 <td className="hidden md:table-cell">
                   <div className="flex items-center gap-4">
