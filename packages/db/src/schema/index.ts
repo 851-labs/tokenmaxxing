@@ -36,6 +36,35 @@ const users = sqliteTable(
   (table) => [uniqueIndex("users_login_unique").on(table.login)],
 );
 
+const privateBoards = sqliteTable(
+  "private_boards",
+  {
+    id: text("id").primaryKey().notNull(),
+    name: text("name").notNull(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    inviteCode: text("invite_code").notNull(),
+  },
+  (table) => [uniqueIndex("private_boards_code_unique").on(table.inviteCode)],
+);
+
+const boardMembers = sqliteTable(
+  "board_members",
+  {
+    boardId: text("board_id")
+      .notNull()
+      .references(() => privateBoards.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.boardId, table.userId] }),
+    index("board_members_user_idx").on(table.userId),
+  ],
+);
+
 const userAccounts = sqliteTable(
   "user_accounts",
   {
@@ -343,6 +372,8 @@ type UsageRawBatch = typeof usageRawBatches.$inferSelect;
 type NewUsageRawBatch = typeof usageRawBatches.$inferInsert;
 
 export {
+  boardMembers,
+  privateBoards,
   cliLoginRequests,
   cliTokens,
   devices,

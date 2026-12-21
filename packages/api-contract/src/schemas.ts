@@ -587,6 +587,25 @@ const LeaderboardEntry = UserUsageMetric.mapFields(Struct.assign({ rank: Schema.
 
 type LeaderboardEntry = typeof LeaderboardEntry.Type;
 
+const PrivateBoard = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  owner: Schema.String,
+});
+type PrivateBoard = typeof PrivateBoard.Type;
+
+const BoardStandings = Schema.Struct({
+  entries: Schema.Array(UserUsageMetric),
+  inviteCode: Schema.NullOr(Schema.String),
+});
+type BoardStandings = typeof BoardStandings.Type;
+
+const BoardAction = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["leave", "delete", "rotate"]) }),
+  Schema.Struct({ action: Schema.Literal("remove"), login: Schema.String }),
+]);
+type BoardAction = typeof BoardAction.Type;
+
 const LeaderboardResponse = Schema.Struct({
   entries: Schema.Array(LeaderboardEntry),
   metric: LeaderboardMetric,
@@ -988,6 +1007,9 @@ const AdminUsersResponse = Schema.Struct({
 type AdminUsersResponse = typeof AdminUsersResponse.Type;
 
 export {
+  BoardAction,
+  BoardStandings,
+  PrivateBoard,
   AdminAccountDebugSummary,
   AdminDeviceDebugRow,
   AdminDeviceStatus,

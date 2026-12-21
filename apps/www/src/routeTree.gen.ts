@@ -30,6 +30,7 @@ import { Route as LoginCliRouteImport } from './routes/login_.cli'
 import { Route as OgCardIndexRouteImport } from './routes/og-card/index'
 import { Route as OgCardLoginRouteImport } from './routes/og-card/$login'
 import { Route as OgChar123loginChar125DotpngRouteImport } from './routes/og/{$login}[.]png'
+import { Route as AuthedLeaderboardPrivateRouteImport } from './routes/_authed/leaderboard/private'
 
 const UserRouteRoute = UserRouteRouteImport.update({
   id: '/$user',
@@ -138,6 +139,12 @@ const OgChar123loginChar125DotpngRoute =
     path: '/og/{$login}.png',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AuthedLeaderboardPrivateRoute =
+  AuthedLeaderboardPrivateRouteImport.update({
+    id: '/leaderboard/private',
+    path: '/leaderboard/private',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/$user': typeof UserRouteRoute
@@ -160,6 +167,7 @@ export interface FileRoutesByFullPath {
   '/og-card/$login': typeof OgCardLoginRoute
   '/og/{$login}.png': typeof OgChar123loginChar125DotpngRoute
   '/og-card/': typeof OgCardIndexRoute
+  '/leaderboard/private': typeof AuthedLeaderboardPrivateRoute
 }
 export interface FileRoutesByTo {
   '/$user': typeof UserRouteRoute
@@ -182,6 +190,7 @@ export interface FileRoutesByTo {
   '/og-card/$login': typeof OgCardLoginRoute
   '/og/{$login}.png': typeof OgChar123loginChar125DotpngRoute
   '/og-card': typeof OgCardIndexRoute
+  '/leaderboard/private': typeof AuthedLeaderboardPrivateRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -206,6 +215,7 @@ export interface FileRoutesById {
   '/og/{$login}.png': typeof OgChar123loginChar125DotpngRoute
   '/(home)/': typeof homeIndexRoute
   '/og-card/': typeof OgCardIndexRoute
+  '/_authed/leaderboard/private': typeof AuthedLeaderboardPrivateRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -230,6 +240,7 @@ export interface FileRouteTypes {
     | '/og-card/$login'
     | '/og/{$login}.png'
     | '/og-card/'
+    | '/leaderboard/private'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/$user'
@@ -252,6 +263,7 @@ export interface FileRouteTypes {
     | '/og-card/$login'
     | '/og/{$login}.png'
     | '/og-card'
+    | '/leaderboard/private'
   id:
     | '__root__'
     | '/$user'
@@ -275,6 +287,7 @@ export interface FileRouteTypes {
     | '/og/{$login}.png'
     | '/(home)/'
     | '/og-card/'
+    | '/_authed/leaderboard/private'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -448,17 +461,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OgChar123loginChar125DotpngRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authed/leaderboard/private': {
+      id: '/_authed/leaderboard/private'
+      path: '/leaderboard/private'
+      fullPath: '/leaderboard/private'
+      preLoaderRoute: typeof AuthedLeaderboardPrivateRouteImport
+      parentRoute: typeof AuthedRoute
+    }
   }
 }
 
 interface AuthedRouteChildren {
   AuthedInternalRouteRoute: typeof AuthedInternalRouteRoute
   AuthedSettingsRoute: typeof AuthedSettingsRoute
+  AuthedLeaderboardPrivateRoute: typeof AuthedLeaderboardPrivateRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedInternalRouteRoute: AuthedInternalRouteRoute,
   AuthedSettingsRoute: AuthedSettingsRoute,
+  AuthedLeaderboardPrivateRoute: AuthedLeaderboardPrivateRoute,
 }
 
 const AuthedRouteWithChildren =

@@ -12,6 +12,7 @@ import { sha256Hex } from "../auth/crypto";
 import { AuthService } from "../auth/service";
 import { CliLoginService } from "../clilogin/service";
 import { AppConfig, type AppConfigShape } from "../config";
+import { BoardService } from "../leaderboard/private";
 import { LeaderboardService } from "../leaderboard/service";
 import { OAuthProviders } from "../oauth/registry";
 import { latestUsageDateKey, shiftDayKey } from "../date-keys";
@@ -600,6 +601,107 @@ describe("api wiring over real services", () => {
 
   afterEach(() => database.sqlite.close());
 
+  it("keeps board rankings and invite codes scoped to their members and owners", async () => {
+    const { sqlite } = database;
+    for (const id of ["bea", "cy", "hidden"]) {
+      seedUser(sqlite, { id, shadowBannedAt: id === "hidden" ? 1 : null });
+    }
+    for (const id of ["user_1", "bea", "cy", "hidden"]) {
+      seedSession(sqlite, await Effect.runPromise(sha256Hex(id)), id);
+    }
+    const today = utcDayKey(new Date());
+    for (const [userId, totalTokens] of [
+      ["user_1", 120],
+      ["cy", 500],
+      ["hidden", 900],
+      ["bea", 180],
+    ] as const) {
+      seedUsage(sqlite, {
+        userId,
+        deviceId: userId,
+        date: today,
+        totalTokens,
+        costUsd: totalTokens / 10,
+      });
+    }
+    seedUsage(sqlite, { userId: "user_1", deviceId: "second", date: today, totalTokens: 20 });
+    seedUsage(sqlite, {
+      userId: "user_1",
+      deviceId: "first",
+      date: shiftDayKey(today, -14),
+      totalTokens: 300,
+    });
+    seedUsage(sqlite, {
+      userId: "bea",
+      deviceId: "other",
+      date: shiftDayKey(today, 3),
+      totalTokens: 4000,
+    });
+    const call = async (user: string, path = "", body?: unknown, expected = 200) => {
+      const request = apiRequest("/me/boards" + path, {
+        cookie: SESSION_COOKIE + "=" + user,
+        "content-type": "application/json",
+      });
+      const response = await serve(
+        fetch,
+        body === undefined
+          ? request
+          : new Request(request, { method: "POST", body: JSON.stringify(body) }),
+      );
+      expect(response.status).toBe(expected);
+      if (body === undefined && expected === 200)
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+      return response.json() as Promise<{ id: string; inviteCode: string; entries: unknown[] }>;
+    };
+    await call("anonymous", "", undefined, 401);
+    await call("user_1", "", { name: "  " }, 400);
+    const { id } = await call("user_1", "", { name: " Example " });
+    const view = "/" + id + "?window=7d";
+    const manage = "/" + id + "/manage";
+    expect(await call("cy")).toEqual([]);
+    await call("cy", view, undefined, 403);
+    await call("cy", "/join", { code: id }, 400);
+    const { inviteCode } = await call("user_1", view);
+    expect(inviteCode).toBeTruthy();
+    for (const member of ["bea", "bea", "hidden"]) {
+      expect(await call(member, "/join", { code: inviteCode.toLowerCase() })).toEqual({ id });
+    }
+    expect(await call("bea")).toEqual([{ id, name: "Example", owner: "alex" }]);
+    expect(await call("bea", view)).toMatchObject({
+      inviteCode: null,
+      entries: [
+        { user: { login: "bea" }, totalTokens: 180, spendUsd: 18 },
+        { user: { login: "alex" }, totalTokens: 140, activeDays: 1 },
+      ],
+    });
+    expect((await call("bea", "/" + id + "?window=30d")).entries[0]).toMatchObject({
+      totalTokens: 440,
+    });
+    for (const command of [
+      { action: "rotate" },
+      { action: "delete" },
+      { action: "remove", login: "alex" },
+    ]) {
+      await call("bea", manage, command, 403);
+    }
+    await call("user_1", manage, { action: "leave" }, 403);
+    await call("user_1", manage, { action: "remove", login: "alex" }, 403);
+    await call("user_1", manage, { action: "remove", login: "cy" }, 403);
+    expect((await call("user_1", view)).inviteCode).toBe(inviteCode);
+    await call("user_1", manage, { action: "remove", login: "bea" });
+    await call("bea", view, undefined, 403);
+    await call("bea", "/join", { code: inviteCode }, 400);
+    const next = (await call("user_1", view)).inviteCode;
+    await call("cy", "/join", { code: next });
+    await call("user_1", manage, { action: "rotate" });
+    await call("bea", "/join", { code: next }, 400);
+    await call("cy", manage, { action: "leave" });
+    await call("cy", view, undefined, 403);
+    await call("user_1", manage, { action: "delete" });
+    expect(await call("user_1")).toEqual([]);
+    expect(await call("hidden")).toEqual([]);
+  });
+
   it("guards session endpoints and resolves the session cookie", async () => {
     const anonymous = await serve(fetch, apiRequest("/me"));
     expect(anonymous.status).toBe(401);
@@ -987,6 +1089,7 @@ function makeHarness() {
         AuthService,
         AuthService.of({ ...stub(AuthService), resolveSession: () => Effect.succeedNone }),
       ),
+      Layer.succeed(BoardService, stub(BoardService)),
       Layer.succeed(CliLoginService, stub(CliLoginService)),
       Layer.succeed(
         LeaderboardService,

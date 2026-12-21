@@ -21,6 +21,9 @@ import {
 import { AllowCliToken, Authorization, CliAuth, ErrorBoundary } from "./middleware";
 import {
   AdminUsersResponse,
+  BoardAction,
+  BoardStandings,
+  PrivateBoard,
   CliLoginApproveInput,
   CliLoginApproveResponse,
   CliLoginPollInput,
@@ -123,6 +126,41 @@ class MeGroup extends HttpApiGroup.make("me")
       },
       success: OkResponse,
       error: TokenNotFound,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("boards", "/me/boards", {
+      success: Schema.Array(PrivateBoard),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("standings", "/me/boards/:id", {
+      params: { id: Schema.String },
+      query: { window: LeaderboardWindow },
+      success: BoardStandings,
+      error: Forbidden,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("createBoard", "/me/boards", {
+      payload: Schema.Struct({ name: Schema.String }),
+      success: Schema.Struct({ id: Schema.String }),
+      error: BadRequest,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("joinBoard", "/me/boards/join", {
+      payload: Schema.Struct({ code: Schema.String }),
+      success: Schema.Struct({ id: Schema.String }),
+      error: BadRequest,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("manageBoard", "/me/boards/:id/manage", {
+      params: { id: Schema.String },
+      payload: BoardAction,
+      success: OkResponse,
+      error: Forbidden,
     }),
   )
   .middleware(Authorization) {}

@@ -1,0 +1,220 @@
+import {
+  BadRequest,
+  Forbidden,
+  type BoardAction,
+  type BoardStandings,
+  type LeaderboardWindow,
+  type PrivateBoard,
+} from "@tokenmaxxing/api-contract";
+import {
+  boardMembers as members,
+  privateBoards as boards,
+  usageDays,
+  users,
+} from "@tokenmaxxing/db";
+import { and, asc, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
+import { Context, Effect, Layer } from "effect";
+
+import { Drizzle } from "../database";
+import { latestUsageDateKey } from "../date-keys";
+import { publicUserColumns } from "../public-user";
+import { usageAggregates } from "../usage/aggregates";
+import { leaderboardWindowStart } from "../usage/ranking";
+import { visibleUsageFilter } from "../usage/visible";
+
+interface BoardServiceShape {
+  list(viewer: string): Effect.Effect<PrivateBoard[]>;
+  standings(
+    viewer: string,
+    id: string,
+    window: LeaderboardWindow,
+  ): Effect.Effect<BoardStandings, Forbidden>;
+  create(viewer: string, name: string): Effect.Effect<{ id: string }, BadRequest>;
+  join(viewer: string, code: string): Effect.Effect<{ id: string }, BadRequest>;
+  manage(viewer: string, id: string, command: BoardAction): Effect.Effect<void, Forbidden>;
+}
+
+class BoardService extends Context.Service<BoardService, BoardServiceShape>()(
+  "@tokenmaxxing/api/BoardService",
+) {}
+
+function inviteCode() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  )
+    .join("")
+    .toUpperCase();
+}
+
+const BoardServiceLive = Layer.effect(
+  BoardService,
+  Effect.gen(function* () {
+    const database = yield* Drizzle;
+    return BoardService.of({
+      list: (viewer) =>
+        database
+          .use((db) =>
+            db
+              .select({ id: boards.id, name: boards.name, owner: users.login })
+              .from(members)
+              .innerJoin(boards, eq(boards.id, members.boardId))
+              .innerJoin(users, eq(boards.ownerId, users.id))
+              .where(eq(members.userId, viewer))
+              .orderBy(asc(boards.name), asc(boards.id)),
+          )
+          .pipe(Effect.orDie),
+
+      standings: Effect.fn("BoardService.standings")(function* (viewer, id, window) {
+        const now = new Date();
+        const bounds = {
+          since: leaderboardWindowStart(window, now),
+          until: latestUsageDateKey(now),
+        };
+        const rows = yield* database
+          .use((db) => {
+            const allowed = db
+              .select({ id: members.boardId })
+              .from(members)
+              .where(and(eq(members.userId, viewer), eq(members.boardId, id)));
+            // A single membership-scoped read. Keep inactive members at zero and
+            // reuse the public usage window, future-date ceiling and moderation rules.
+            return db
+              .select({
+                inviteCode: sql<
+                  string | null
+                >`case when ${boards.ownerId} = ${viewer} then ${boards.inviteCode} end`,
+                user: publicUserColumns,
+                totalTokens: usageAggregates.totalTokens(),
+                spendUsd: usageAggregates.spendUsd(),
+                activeDays: usageAggregates.activeDays(),
+                lastDate: usageAggregates.lastDate(),
+              })
+              .from(members)
+              .innerJoin(boards, eq(boards.id, members.boardId))
+              .innerJoin(users, eq(users.id, members.userId))
+              .leftJoin(usageDays, and(eq(usageDays.userId, users.id), visibleUsageFilter(bounds)))
+              .where(and(inArray(members.boardId, allowed), isNull(users.shadowBannedAt)))
+              .groupBy(users.id)
+              .orderBy(desc(usageAggregates.totalTokens()), asc(users.id));
+          })
+          .pipe(Effect.orDie);
+        if (!rows[0]) return yield* Effect.fail(new Forbidden());
+        return {
+          inviteCode: rows[0].inviteCode,
+          entries: rows.map(({ user, activeDays, lastDate, totalTokens, spendUsd }) => ({
+            user,
+            activeDays,
+            lastDate,
+            totalTokens,
+            spendUsd,
+          })),
+        };
+      }),
+
+      create: Effect.fn("BoardService.create")(function* (viewer, rawName) {
+        const name = rawName.trim();
+        if (!name || name.length > 48)
+          return yield* Effect.fail(
+            new BadRequest({ message: "Use a board name between 1 and 48 characters." }),
+          );
+        const id = crypto.randomUUID();
+        yield* database
+          .use((db) =>
+            db.batch([
+              db.insert(boards).values({ id, ownerId: viewer, name, inviteCode: inviteCode() }),
+              db.insert(members).values({ boardId: id, userId: viewer }),
+            ]),
+          )
+          .pipe(Effect.orDie);
+        return { id };
+      }),
+
+      join: Effect.fn("BoardService.join")(function* (viewer, code) {
+        const normalized = code.replace(/[\s-]/g, "").toUpperCase();
+        // Check the code and add membership in one statement, including repeat joins.
+        const [result] = yield* database
+          .use((db) =>
+            db.all<{ id: string }>(sql`
+              insert into board_members (board_id, user_id)
+              select id, ${viewer} from private_boards where invite_code = ${normalized}
+              on conflict (board_id, user_id) do update set user_id = excluded.user_id
+              returning board_id as id
+            `),
+          )
+          .pipe(Effect.orDie);
+        if (!result)
+          return yield* Effect.fail(
+            new BadRequest({ message: "That invite code is invalid or has been reset." }),
+          );
+        return result;
+      }),
+
+      manage: Effect.fn("BoardService.manage")(function* (viewer, id, command) {
+        const owned = and(eq(boards.id, id), eq(boards.ownerId, viewer));
+        const changed = yield* database
+          .use(async (db) => {
+            switch (command.action) {
+              case "rotate":
+                return db
+                  .update(boards)
+                  .set({ inviteCode: inviteCode() })
+                  .where(owned)
+                  .returning({ id: boards.id });
+              case "delete":
+                return db.delete(boards).where(owned).returning({ id: boards.id });
+              case "leave":
+                return db
+                  .delete(members)
+                  .where(
+                    and(
+                      eq(members.userId, viewer),
+                      inArray(
+                        members.boardId,
+                        db
+                          .select({ id: boards.id })
+                          .from(boards)
+                          .where(and(eq(boards.id, id), ne(boards.ownerId, viewer))),
+                      ),
+                    ),
+                  )
+                  .returning({ id: members.boardId });
+              case "remove": {
+                const target = db
+                  .select({ id: users.id })
+                  .from(users)
+                  .where(and(eq(users.login, command.login), ne(users.id, viewer)));
+                // Invalidate the old code atomically so a removed member can't rejoin with it.
+                const isMember = db
+                  .select({ id: members.userId })
+                  .from(members)
+                  .where(and(eq(members.boardId, id), inArray(members.userId, target)));
+                const [, removed] = await db.batch([
+                  db
+                    .update(boards)
+                    .set({ inviteCode: inviteCode() })
+                    .where(and(owned, exists(isMember))),
+                  db
+                    .delete(members)
+                    .where(
+                      and(
+                        inArray(members.userId, target),
+                        inArray(
+                          members.boardId,
+                          db.select({ id: boards.id }).from(boards).where(owned),
+                        ),
+                      ),
+                    )
+                    .returning({ id: members.boardId }),
+                ]);
+                return removed;
+              }
+            }
+          })
+          .pipe(Effect.orDie);
+        if (!changed.length) return yield* Effect.fail(new Forbidden());
+      }),
+    });
+  }),
+);
+
+export { BoardService, BoardServiceLive };
