@@ -61,19 +61,19 @@ function RecapDailyChart({ series }: { series: readonly RecapDailyPoint[] }) {
     <div className="flex min-w-0 flex-col gap-3 wrap-anywhere">
       <div
         aria-live="polite"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5 text-xs"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5 text-xs"
       >
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="font-medium text-white/55">
+          <span className="font-medium text-foreground/70">
             {hoveredIdx === null ? "Peak day" : "Selected day"}
           </span>
-          <span className="font-medium text-white tabular-nums">
+          <span className="font-medium text-foreground tabular-nums">
             {activeDay === undefined ? "" : formatDay(activeDay.date)}
           </span>
-          <span className="font-semibold text-white tabular-nums">
+          <span className="font-semibold text-foreground tabular-nums">
             {formatUsd(activeDay?.totalUsd ?? 0)}
           </span>
-          <span className="hidden text-white/55 tabular-nums sm:inline">
+          <span className="hidden text-foreground/70 tabular-nums sm:inline">
             {formatTokens(activeDay?.totalTokens ?? 0)} tokens
           </span>
         </div>
@@ -82,10 +82,10 @@ function RecapDailyChart({ series }: { series: readonly RecapDailyPoint[] }) {
           {(activeDay?.segments ?? []).slice(0, 3).map((seg) => (
             <span
               key={seg.model}
-              className="inline-flex min-w-0 items-center gap-1.5 text-xs text-white/65"
+              className="inline-flex min-w-0 items-center gap-1.5 text-xs text-foreground/75"
             >
               <span className="size-2 shrink-0" style={{ backgroundColor: seg.color }} />
-              <span className="text-white">{seg.model}</span>
+              <span className="text-foreground">{seg.model}</span>
             </span>
           ))}
         </div>
@@ -108,7 +108,7 @@ function RecapDailyChart({ series }: { series: readonly RecapDailyPoint[] }) {
                   x2={width - padRight}
                   y1={y}
                   y2={y}
-                  stroke="rgba(255,255,255,0.12)"
+                  stroke="var(--border)"
                   strokeOpacity={t === 0 ? 1 : 0.55}
                   strokeWidth={1}
                 />
@@ -116,7 +116,7 @@ function RecapDailyChart({ series }: { series: readonly RecapDailyPoint[] }) {
                   x={padLeft - 8}
                   y={y + 3}
                   textAnchor="end"
-                  fill="rgba(255,255,255,0.5)"
+                  fill="var(--muted-foreground)"
                   className="text-[10px] tabular-nums"
                 >
                   {formatUsd(maxUsd * t)}
@@ -130,7 +130,8 @@ function RecapDailyChart({ series }: { series: readonly RecapDailyPoint[] }) {
             x2={padLeft + (activeIdx + 0.5) * slot}
             y1={padTop}
             y2={padTop + plotH}
-            stroke="rgba(255,255,255,0.35)"
+            stroke="currentColor"
+            strokeOpacity={0.45}
             strokeWidth={1}
             strokeDasharray="2 2"
           />
@@ -176,7 +177,7 @@ function RecapDailyChart({ series }: { series: readonly RecapDailyPoint[] }) {
               x={m.x}
               textAnchor="middle"
               y={height - 6}
-              fill="rgba(255,255,255,0.5)"
+              fill="var(--muted-foreground)"
               className="text-[10px]"
             >
               {m.label}
@@ -188,7 +189,7 @@ function RecapDailyChart({ series }: { series: readonly RecapDailyPoint[] }) {
       {legendModels.length > 0 ? (
         <div
           aria-label="Chart models"
-          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-white/10 pt-2.5 text-xs text-white/60"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2.5 text-xs text-foreground/70"
         >
           {legendModels.map((entry) => (
             <span key={entry.model} className="inline-flex min-w-0 items-center gap-1.5">

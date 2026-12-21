@@ -18,7 +18,7 @@ function RecapBanner({ onDismiss, onPlay, year }: RecapBannerProps) {
       role="region"
       aria-label={`Tokenmaxxing Recap ${year}`}
     >
-      <div className="relative mx-4 flex h-11 max-w-5xl items-center justify-between gap-3 overflow-hidden border-x border-white/10 px-4 lg:mx-auto">
+      <div className="relative mx-4 flex h-11 max-w-5xl items-center justify-between gap-3 overflow-hidden border-x border-border px-4 lg:mx-auto">
         <div className="tm-banner-beam" aria-hidden="true" />
 
         <button
@@ -26,14 +26,14 @@ function RecapBanner({ onDismiss, onPlay, year }: RecapBannerProps) {
           onClick={onPlay}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
-          <span className="shrink-0 text-xs font-semibold text-[#ff8c38]">{year} Recap</span>
+          <span className="shrink-0 text-xs font-semibold text-recap-accent">{year} Recap</span>
         </button>
 
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={onPlay}
-            className="tm-btn-press inline-flex h-7 items-center gap-1.5 bg-white px-3 text-xs font-semibold text-[#111217] hover:bg-white/90"
+            className="tm-btn-press inline-flex h-7 items-center gap-1.5 bg-foreground px-3 text-xs font-semibold text-background hover:bg-foreground/90"
             aria-haspopup="dialog"
           >
             <Play className="size-3" weight="fill" aria-hidden="true" />
@@ -44,7 +44,7 @@ function RecapBanner({ onDismiss, onPlay, year }: RecapBannerProps) {
             type="button"
             onClick={onDismiss}
             aria-label="Hide Recap banner"
-            className="tm-btn-press flex size-7 items-center justify-center text-white/55 transition-colors hover:bg-white/10 hover:text-white"
+            className="tm-btn-press flex size-7 items-center justify-center text-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
           >
             <X className="size-3.5" weight="bold" aria-hidden="true" />
           </button>

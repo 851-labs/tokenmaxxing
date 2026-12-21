@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { RecapSummary } from "../../lib/recap";
 import { renderRecapCardPng, type CardFinish, type CardFormat } from "./export-card";
 
@@ -6,6 +6,24 @@ interface RecapCardProps {
   finish: CardFinish;
   format: CardFormat;
   summary: RecapSummary;
+}
+
+const darkScheme = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+
+function subscribeToScheme(onChange: () => void) {
+  darkScheme?.addEventListener("change", onChange);
+  return () => darkScheme?.removeEventListener("change", onChange);
+}
+
+/** The PNG follows the site until the viewer chooses a finish for this card. */
+function useRecapFinish() {
+  const prefersDark = useSyncExternalStore(
+    subscribeToScheme,
+    () => darkScheme?.matches ?? false,
+    () => false,
+  );
+  const [selection, setSelection] = useState<CardFinish>();
+  return [selection ?? (prefersDark ? "dark" : "light"), setSelection] as const;
 }
 
 // The preview and download share the same pixels, including the model legend
@@ -76,7 +94,7 @@ function RecapCard({
             src={url}
           />
         ) : (
-          <p role="status" className="grid h-full place-items-center text-sm text-white/70">
+          <p role="status" className="grid h-full place-items-center text-sm text-foreground/70">
             {url === null ? "Couldn’t create the image. Try another format." : "Preparing image…"}
           </p>
         )}
@@ -85,4 +103,4 @@ function RecapCard({
   );
 }
 
-export { RecapCard, useRecapImage };
+export { RecapCard, useRecapFinish, useRecapImage };
