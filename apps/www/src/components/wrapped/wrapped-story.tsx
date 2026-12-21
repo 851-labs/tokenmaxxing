@@ -18,7 +18,7 @@ import { DEFAULT_FAVICON_URL } from "../../lib/favicon";
 import { formatInteger, formatTokens, formatUsd } from "../../lib/format";
 import { profileDailyQueryOptions, profileQueryOptions } from "../../lib/queries";
 import { SITE_NAME, siteUrl } from "../../lib/site";
-import { buildWrappedSummary, type WrappedSummary } from "../../lib/wrapped";
+import { buildWrappedSummary, getIdenticonGrid, type WrappedSummary } from "../../lib/wrapped";
 import { AGENT_ICONS } from "../../routes/(home)/-components/agent-icons";
 import type { CardFinish, CardFormat } from "./export-card";
 import { WrappedCard, useWrappedImage } from "./wrapped-card";
@@ -187,18 +187,21 @@ function In({
 }
 
 function IntroCard({
+  avatarUrl,
   error,
   loading,
   login,
   summary,
   year,
 }: {
+  avatarUrl: string | null;
   year: number;
   error: boolean;
   loading: boolean;
   login: string;
   summary: WrappedSummary | null;
 }) {
+  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const agentCount = summary?.agents.length ?? 0;
 
   return (
@@ -236,13 +239,25 @@ function IntroCard({
           data-focal=""
           className="flex size-44 items-center justify-center border border-white/12 bg-[#111218] sm:size-56"
         >
-          <img
-            alt=""
-            className="size-24 sm:size-32"
-            height={128}
-            src={DEFAULT_FAVICON_URL}
-            width={128}
-          />
+          {avatarUrl && avatarUrl !== failedAvatar ? (
+            <img
+              alt=""
+              className="size-full object-cover"
+              draggable={false}
+              height={224}
+              onError={() => setFailedAvatar(avatarUrl)}
+              src={avatarUrl}
+              width={224}
+            />
+          ) : (
+            <svg aria-hidden="true" className="size-2/3 fill-[#f06400]" viewBox="0 0 5 5">
+              {getIdenticonGrid(login).map((row, y) =>
+                row.map((filled, x) =>
+                  filled ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" /> : null,
+                ),
+              )}
+            </svg>
+          )}
         </div>
       </In>
     </div>
@@ -910,13 +925,14 @@ function YourCard({
 }
 
 interface WrappedStoryProps {
+  avatarUrl: string | null;
   isPreview?: boolean;
   login: string;
   onClose: () => void;
   year: number;
 }
 
-function WrappedStory({ isPreview = false, login, onClose, year }: WrappedStoryProps) {
+function WrappedStory({ avatarUrl, isPreview = false, login, onClose, year }: WrappedStoryProps) {
   const profileQuery = useQuery(profileQueryOptions(login));
   const dailyQuery = useQuery(profileDailyQueryOptions(login, year));
 
@@ -1126,7 +1142,14 @@ function WrappedStory({ isPreview = false, login, onClose, year }: WrappedStoryP
   const renderCardBody = (id: CardId) => {
     if (id === "intro" || summary === null) {
       return (
-        <IntroCard year={year} error={error} loading={loading} login={login} summary={summary} />
+        <IntroCard
+          avatarUrl={profileQuery.data?.user.avatarUrl ?? avatarUrl}
+          year={year}
+          error={error}
+          loading={loading}
+          login={login}
+          summary={summary}
+        />
       );
     }
     switch (id) {
@@ -1184,10 +1207,7 @@ function WrappedStory({ isPreview = false, login, onClose, year }: WrappedStoryP
           }
         >
           <div className="tm-beam-track" aria-hidden="true">
-            <div key={replayKey} className="tm-beam-core">
-              <span className="tm-lobe tm-lobe-l" />
-              <span className="tm-lobe tm-lobe-r" />
-            </div>
+            <div key={replayKey} className="tm-beam-core" />
           </div>
 
           <div className="tm-chrome">

@@ -23,7 +23,11 @@ function WrappedHomeEntry() {
   const board = useInfiniteQuery({ ...leaderboardQueryOptions(metric, range), enabled: false });
   const me = useQuery(meQueryOptions);
   const [dismissed, setDismissed] = useState(false);
-  const [story, setStory] = useState<{ login: string; isPreview: boolean } | null>(null);
+  const [story, setStory] = useState<{
+    login: string;
+    avatarUrl: string | null;
+    isPreview: boolean;
+  } | null>(null);
 
   useEffect(() => {
     try {
@@ -35,9 +39,8 @@ function WrappedHomeEntry() {
     }
   }, []);
 
-  const viewerLogin = me.data?.user.login ?? null;
-  const fallbackLogin = board.data?.pages[0]?.entries[0]?.user.login ?? null;
-  const targetLogin = viewerLogin ?? fallbackLogin;
+  const viewer = me.data?.user;
+  const target = viewer ?? board.data?.pages[0]?.entries[0]?.user;
 
   const handleDismiss = () => {
     setDismissed(true);
@@ -50,10 +53,12 @@ function WrappedHomeEntry() {
 
   return (
     <>
-      {dismissed || targetLogin === null || me.isPending ? null : (
+      {dismissed || !target || me.isPending ? null : (
         <WrappedBanner
           onDismiss={handleDismiss}
-          onPlay={() => setStory({ login: targetLogin, isPreview: viewerLogin === null })}
+          onPlay={() =>
+            setStory({ login: target.login, avatarUrl: target.avatarUrl, isPreview: !viewer })
+          }
           year={YEAR}
         />
       )}
