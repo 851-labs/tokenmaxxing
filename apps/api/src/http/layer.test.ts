@@ -653,6 +653,32 @@ describe("api wiring over real services", () => {
     expect(await response.json()).toMatchObject({ user: { login: "alex" } });
   });
 
+  it("optionally ranks spend over the requested calendar year using visible users", async () => {
+    const { sqlite } = database;
+    seedUser(sqlite, { id: "higher" });
+    seedUser(sqlite, { id: "lower" });
+    seedUser(sqlite, { id: "hidden", shadowBannedAt: 1, shadowBannedByUserId: "admin" });
+    const spend = (userId: string, date: string, costUsd: number) =>
+      seedUsage(sqlite, { userId, deviceId: userId, date, costUsd, totalTokens: 1 });
+    spend("user_1", "2025-01-01", 20);
+    spend("user_1", "2025-12-31", 20);
+    spend("higher", "2025-01-01", 50);
+    spend("lower", "2024-12-31", 100);
+    spend("lower", "2025-12-31", 30);
+    spend("lower", "2026-01-01", 100);
+    spend("hidden", "2025-04-01", 200);
+
+    const path = "/profiles/alex/daily?groupBy=sourceModel&since=2025-01-01&until=2025-12-31";
+    const response = await serve(fetch, apiRequest(`${path}&includeRank=true`));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      leaderboardRank: 2,
+      range: { firstDate: "2025-01-01", lastDate: "2025-12-31" },
+    });
+    const chart = await serve(fetch, apiRequest(path));
+    expect(await chart.json()).not.toHaveProperty("leaderboardRank");
+  });
+
   it("clamps profile daily ranges and rejects inverted ones as 400s", async () => {
     const ceiling = latestUsageDateKey(new Date());
     const absurd = await serve(

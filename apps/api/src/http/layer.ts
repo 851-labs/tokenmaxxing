@@ -368,6 +368,7 @@ const profilesHandlers = HttpApiBuilder.group(TokenmaxxingApi, "profiles", (hand
           params.login,
           {
             groupBy: query.groupBy ?? "model",
+            includeRank: query.includeRank,
             since: query.since,
             until: query.until,
           },

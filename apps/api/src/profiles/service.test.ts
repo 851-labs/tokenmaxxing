@@ -286,6 +286,30 @@ describe("ProfilesService shadow-ban visibility", () => {
 });
 
 describe("ProfilesService.getDaily", () => {
+  it("only ranks when requested and caps the ranking at the same day as the rows", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-21T23:30:00Z"));
+    try {
+      const onRank = vi.fn();
+      const service = await makeProfileService(false, onRank);
+      const year = { groupBy: "sourceModel", since: "2026-01-01", until: "2026-12-31" } as const;
+      await Effect.runPromise(service.getDaily("target", year, null));
+      expect(onRank).not.toHaveBeenCalled();
+
+      const recap = await Effect.runPromise(
+        service.getDaily("target", { ...year, includeRank: true }, null),
+      );
+      expect(recap.leaderboardRank).toBe(7);
+      expect(onRank).toHaveBeenCalledExactlyOnceWith({
+        since: "2026-01-01",
+        until: "2026-06-22",
+        userId: "user_target",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("queries exactly the range it reports, from year start to the ceiling", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-21T23:30:00Z"));

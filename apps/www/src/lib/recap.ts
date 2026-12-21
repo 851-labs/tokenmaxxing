@@ -1,4 +1,4 @@
-import type { ProfileDailyResponse, ProfileResponse } from "@tokenmaxxing/api-contract";
+import type { ProfileDailyResponse, ProfileIdentityResponse } from "@tokenmaxxing/api-contract";
 
 import { assignModelColors } from "../components/charts/model-colors";
 import { agentLabel } from "./agents";
@@ -39,7 +39,7 @@ const WEEKDAYS_MONDAY_FIRST = [
   "Sunday",
 ] as const;
 
-interface WrappedModelRow {
+interface RecapModelRow {
   color: string;
   model: string;
   sharePct: number;
@@ -47,7 +47,7 @@ interface WrappedModelRow {
   totalTokens: number;
 }
 
-interface WrappedAgentRow {
+interface RecapAgentRow {
   activeDays: number;
   label: string;
   sharePct: number;
@@ -56,36 +56,36 @@ interface WrappedAgentRow {
   totalTokens: number;
 }
 
-interface WrappedDailySegment {
+interface RecapDailySegment {
   color: string;
   model: string;
   usd: number;
 }
 
-interface WrappedDailyPoint {
+interface RecapDailyPoint {
   date: string;
   month: string;
-  segments: WrappedDailySegment[];
+  segments: RecapDailySegment[];
   totalTokens: number;
   totalUsd: number;
 }
 
-interface WrappedSummary {
+interface RecapSummary {
   activeDays: number;
-  agents: WrappedAgentRow[];
+  agents: RecapAgentRow[];
   avatarUrl: string | null;
   busiestMonth: {
     index: number;
     name: string;
     spendUsd: number;
   };
-  dailySeries: WrappedDailyPoint[];
+  dailySeries: RecapDailyPoint[];
   daysInYear: number;
   inputAndCacheTokens: number;
   leaderboardRank: number | null;
   login: string;
   longestStreakDays: number;
-  models: WrappedModelRow[];
+  models: RecapModelRow[];
   monthlySpend: number[];
   outputTokens: number;
   peakDay: {
@@ -101,7 +101,6 @@ interface WrappedSummary {
     sharePct: number;
     spendUsd: number;
   };
-  lifetimeSessions: number;
   totalSpendUsd: number;
   totalTokens: number;
   weekdaySpend: number[];
@@ -170,15 +169,12 @@ function longestStreakFromDates(sortedDates: readonly string[]): number {
   return best;
 }
 
-/**
- * Derives the complete Wrapped summary from real ProfileResponse +
- * ProfileDailyResponse (`groupBy=sourceModel`) payloads.
- */
-function buildWrappedSummary(
-  profile: ProfileResponse,
+/** The signed-in viewer and their daily rows and rank for the Recap year. */
+function buildRecapSummary(
+  viewer: ProfileIdentityResponse,
   daily: ProfileDailyResponse,
   year: number,
-): WrappedSummary {
+): RecapSummary {
   const yearPrefix = `${year}-`;
   const rows = daily.days.filter((row) => row.date.startsWith(yearPrefix) && row.totalTokens > 0);
 
@@ -241,7 +237,7 @@ function buildWrappedSummary(
   const topModelNames = sortedModels.slice(0, 9).map(([name]) => name);
   const colorMap = assignModelColors([topModelNames]);
 
-  const models: WrappedModelRow[] = sortedModels.slice(0, 5).map(([model, stats]) => ({
+  const models: RecapModelRow[] = sortedModels.slice(0, 5).map(([model, stats]) => ({
     color: colorMap.get(model) ?? "#8b919c",
     model,
     sharePct: totalSpendUsd > 0 ? (stats.spendUsd / totalSpendUsd) * 100 : 0,
@@ -249,7 +245,7 @@ function buildWrappedSummary(
     totalTokens: stats.totalTokens,
   }));
 
-  const agents: WrappedAgentRow[] = [...byAgent.entries()]
+  const agents: RecapAgentRow[] = [...byAgent.entries()]
     .sort((a, b) => b[1].spendUsd - a[1].spendUsd || b[1].totalTokens - a[1].totalTokens)
     .map(([source, stats]) => ({
       activeDays: stats.dates.size,
@@ -271,7 +267,7 @@ function buildWrappedSummary(
     }
   }
 
-  let peakDay: WrappedSummary["peakDay"] = null;
+  let peakDay: RecapSummary["peakDay"] = null;
   if (peakDate !== null) {
     const entry = byDate.get(peakDate)!;
     const topModelEntry = [...entry.byModelUsd.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -284,10 +280,10 @@ function buildWrappedSummary(
     };
   }
 
-  const dailySeries: WrappedDailyPoint[] = sortedDates.map((date) => {
+  const dailySeries: RecapDailyPoint[] = sortedDates.map((date) => {
     const entry = byDate.get(date)!;
     const monthIdx = Number(date.slice(5, 7)) - 1;
-    const segments: WrappedDailySegment[] = [...entry.byModelUsd.entries()]
+    const segments: RecapDailySegment[] = [...entry.byModelUsd.entries()]
       .sort((a, b) => b[1] - a[1])
       .map(([model, usd]) => ({
         color: colorMap.get(model) ?? "#8b919c",
@@ -322,7 +318,7 @@ function buildWrappedSummary(
   return {
     activeDays: sortedDates.length,
     agents,
-    avatarUrl: profile.user.avatarUrl,
+    avatarUrl: viewer.avatarUrl,
     busiestMonth: {
       index: busiestMonthIdx,
       name: MONTHS_LONG[busiestMonthIdx] ?? "January",
@@ -331,8 +327,8 @@ function buildWrappedSummary(
     dailySeries,
     daysInYear: dayNumber(`${year + 1}-01-01`) - dayNumber(`${year}-01-01`),
     inputAndCacheTokens: Math.max(0, totalTokens - outputTokens),
-    leaderboardRank: profile.stats.leaderboardRank,
-    login: profile.user.login,
+    leaderboardRank: daily.leaderboardRank ?? null,
+    login: viewer.login,
     longestStreakDays,
     models,
     monthlySpend,
@@ -344,7 +340,6 @@ function buildWrappedSummary(
       sharePct: totalSpendUsd > 0 ? ((weekdaySpend[peakWeekdayIdx] ?? 0) / totalSpendUsd) * 100 : 0,
       spendUsd: weekdaySpend[peakWeekdayIdx] ?? 0,
     },
-    lifetimeSessions: profile.stats.sessionCount,
     totalSpendUsd,
     totalTokens,
     weekdaySpend,
@@ -354,7 +349,7 @@ function buildWrappedSummary(
 
 /** Models that actually appear in `series`, ordered by total spend descending. */
 function getSeriesLegendModels(
-  series: readonly WrappedDailyPoint[],
+  series: readonly RecapDailyPoint[],
 ): { color: string; model: string; usd: number }[] {
   const totals = new Map<string, { color: string; usd: number }>();
   for (const day of series) {
@@ -374,17 +369,11 @@ function getSeriesLegendModels(
 }
 
 export {
-  buildWrappedSummary,
+  buildRecapSummary,
   formatFullDayLabel,
   getIdenticonGrid,
   getSeriesLegendModels,
   longestStreakFromDates,
 };
 
-export type {
-  WrappedAgentRow,
-  WrappedDailyPoint,
-  WrappedDailySegment,
-  WrappedModelRow,
-  WrappedSummary,
-};
+export type { RecapAgentRow, RecapDailyPoint, RecapDailySegment, RecapModelRow, RecapSummary };
