@@ -1,14 +1,6 @@
-import {
-  LockSimple,
-  Plus,
-  UsersThree,
-  UserPlus,
-  SignOut,
-  Gear,
-  Key,
-} from "@phosphor-icons/react/ssr";
+import { Plus, UsersThree, UserPlus, SignOut, Gear, Key } from "@phosphor-icons/react/ssr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import type {
   LeaderboardMetric,
   LeaderboardWindow,
@@ -37,7 +29,7 @@ const Route = createFileRoute("/_authed/leaderboard/private")({
     pageHead({
       noindex: true,
       path: "/leaderboard/private",
-      title: "Private leaderboards — tokenmaxxing.sh",
+      title: "Private Leaderboards — tokenmaxxing.sh",
     }),
   component: BoardsPage,
 });
@@ -81,17 +73,8 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
 
   return (
     <div className="min-h-[64vh] pb-10">
-      <header className="flex flex-wrap items-end justify-between gap-4 px-4 pt-8 pb-6">
-        <div>
-          <Link
-            className="text-sm text-muted-foreground hover:text-foreground"
-            to="/"
-            hash="leaderboard"
-          >
-            ← Public leaderboard
-          </Link>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight">Private leaderboards</h1>
-        </div>
+      <header className="flex flex-wrap items-center justify-between gap-4 px-4 pt-8 pb-6">
+        <h1 className="text-2xl font-semibold tracking-tight">Private Leaderboards</h1>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => setPanel("join")}>
             <Key className="size-4" />
@@ -244,14 +227,13 @@ function BoardTabs({
           onClick={() => select(b.id)}
           aria-current={selected === b.id ? "page" : undefined}
           className={cn(
-            "flex max-w-full items-center gap-2 border-b-2 py-3 text-sm font-medium -outline-offset-2",
+            "max-w-full truncate border-b-2 py-3 text-sm font-medium -outline-offset-2",
             selected === b.id
               ? "border-accent text-foreground"
               : "border-transparent text-muted-foreground hover:text-foreground",
           )}
         >
-          <LockSimple className="size-4" weight={selected === b.id ? "fill" : "regular"} />
-          <span className="truncate">{b.name}</span>
+          {b.name}
         </button>
       ))}
     </nav>
