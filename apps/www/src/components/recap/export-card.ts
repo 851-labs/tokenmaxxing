@@ -135,7 +135,7 @@ async function renderRecapCardPng(
     { label: "TOTAL SPEND", value: formatUsd(summary.totalSpendUsd) },
     { label: "TOTAL TOKENS", value: formatTokens(summary.totalTokens) },
     {
-      label: "ANNUAL SPEND RANK",
+      label: "SPEND RANK",
       value: summary.leaderboardRank === null ? "—" : `#${formatInteger(summary.leaderboardRank)}`,
     },
     { label: "TOP SPEND MODEL", value: topModelName },

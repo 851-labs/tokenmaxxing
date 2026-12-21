@@ -41,7 +41,7 @@ it.each(["og", "square", "story"] as const)(
     await renderRecapCardPng(summary, "dark", format);
 
     expect(text.slice(0, 2)).toEqual(["alice", "TOTAL SPEND"]);
-    expect(text.slice(5, 7)).toEqual(["ANNUAL SPEND RANK", "#58"]);
+    expect(text.slice(5, 7)).toEqual(["SPEND RANK", "#58"]);
     expect(text.filter((label) => label.includes("#"))).toEqual(["#58"]);
     expect(text.filter((label) => label.includes("2026"))).toEqual(["2026 Recap"]);
     expect(text.slice(-2)).toEqual(["tokenmaxxing.sh/alice", "2026 Recap"]);

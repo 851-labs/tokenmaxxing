@@ -354,7 +354,7 @@ function SpendCard({ summary }: { summary: RecapSummary }) {
   const avgPerDay = formatUsd(summary.totalSpendUsd / Math.max(summary.activeDays, 1));
   const stats = [
     {
-      label: "Annual spend rank",
+      label: "Spend Rank",
       value: summary.leaderboardRank === null ? "—" : `#${formatInteger(summary.leaderboardRank)}`,
     },
     { label: "Active days", value: `${summary.activeDays} of ${summary.daysInYear}` },
