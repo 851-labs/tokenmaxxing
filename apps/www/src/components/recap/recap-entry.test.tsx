@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { queryKeys } from "../../lib/queries";
-import { WrappedEntry } from "./wrapped-entry";
+import { RecapEntry } from "./recap-entry";
 
 function renderEntry(me?: MeResponse | null) {
   const client = new QueryClient();
@@ -16,12 +16,12 @@ function renderEntry(me?: MeResponse | null) {
 
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
-      <WrappedEntry />
+      <RecapEntry />
     </QueryClientProvider>,
   );
 }
 
-describe("WrappedEntry", () => {
+describe("RecapEntry", () => {
   it("hides the banner while the viewer is loading", () => {
     expect(renderEntry()).toBe("");
   });
@@ -32,6 +32,6 @@ describe("WrappedEntry", () => {
 
   it("shows the banner when signed in", () => {
     const user = { avatarUrl: null, id: UserId.make("user_1"), login: "alice", name: null };
-    expect(renderEntry({ user })).toContain("Play Wrapped");
+    expect(renderEntry({ user })).toContain("Play Recap");
   });
 });

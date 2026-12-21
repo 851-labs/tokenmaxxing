@@ -2,16 +2,16 @@ import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { meQueryOptions } from "../../lib/queries";
-import { WrappedBanner } from "./wrapped-banner";
+import { RecapBanner } from "./recap-banner";
 
-const WrappedStory = lazy(async () => ({
-  default: (await import("./wrapped-story")).WrappedStory,
+const RecapStory = lazy(async () => ({
+  default: (await import("./recap-story")).RecapStory,
 }));
 const YEAR = 2026;
 
-const DISMISS_STORAGE_KEY = `tokenmaxxing-wrapped-${YEAR}-dismissed`;
+const DISMISS_STORAGE_KEY = `tokenmaxxing-recap-${YEAR}-dismissed`;
 
-function WrappedEntry() {
+function RecapEntry() {
   const viewer = useQuery(meQueryOptions).data?.user;
   const [dismissed, setDismissed] = useState(false);
   const [storyOpen, setStoryOpen] = useState(false);
@@ -39,16 +39,16 @@ function WrappedEntry() {
 
   return (
     <>
-      <WrappedBanner onDismiss={handleDismiss} onPlay={() => setStoryOpen(true)} year={YEAR} />
+      <RecapBanner onDismiss={handleDismiss} onPlay={() => setStoryOpen(true)} year={YEAR} />
       {storyOpen ? (
         <Suspense
           fallback={
             <span role="status" className="sr-only">
-              Loading Wrapped…
+              Loading Recap…
             </span>
           }
         >
-          <WrappedStory
+          <RecapStory
             year={YEAR}
             login={viewer.login}
             avatarUrl={viewer.avatarUrl}
@@ -60,4 +60,4 @@ function WrappedEntry() {
   );
 }
 
-export { WrappedEntry };
+export { RecapEntry };

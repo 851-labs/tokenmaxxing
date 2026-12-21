@@ -1,38 +1,15 @@
-import type { ProfileDailyResponse, ProfileResponse } from "@tokenmaxxing/api-contract";
+import type { ProfileDailyResponse } from "@tokenmaxxing/api-contract";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  buildWrappedSummary,
+  buildRecapSummary,
   formatFullDayLabel,
   getIdenticonGrid,
   getSeriesLegendModels,
   longestStreakFromDates,
-} from "./wrapped";
+} from "./recap";
 
-const SAMPLE_PROFILE: ProfileResponse = {
-  stats: {
-    activeDays: 4,
-    avgSpendPerActiveDay: 250,
-    currentStreakDays: 3,
-    deviceCount: 1,
-    firstDate: "2026-07-24",
-    lastDate: "2026-07-27",
-    leaderboardRank: 12,
-    longestStreakDays: 3,
-    peakDay: { date: "2026-07-26", spendUsd: 500 },
-    sessionCount: 42,
-    sources: ["claude", "codex"],
-    spendUsd: 1000,
-    topModel: { model: "claude-opus-5", spendUsd: 700 },
-    totalTokens: 1_200_000_000,
-  },
-  user: {
-    avatarUrl: null,
-    githubLogin: "alice",
-    login: "alice",
-    name: "Alice",
-  },
-};
+const VIEWER = { avatarUrl: null, login: "alice" };
 
 const SAMPLE_DAILY: ProfileDailyResponse = {
   days: [
@@ -69,17 +46,19 @@ const SAMPLE_DAILY: ProfileDailyResponse = {
       totalTokens: 150_000_000,
     },
   ],
+  leaderboardRank: 58,
   range: {
     firstDate: "2026-07-24",
     lastDate: "2026-07-28",
   },
 };
 
-describe("buildWrappedSummary", () => {
+describe("buildRecapSummary", () => {
   it("aggregates totals, streaks, models, agents, and peak day for the target year", () => {
-    const summary = buildWrappedSummary(SAMPLE_PROFILE, SAMPLE_DAILY, 2026);
+    const summary = buildRecapSummary(VIEWER, SAMPLE_DAILY, 2026);
 
     expect(summary.year).toBe(2026);
+    expect(summary.leaderboardRank).toBe(58);
     expect(summary.totalSpendUsd).toBe(1000);
     expect(summary.totalTokens).toBe(1_200_000_000);
     expect(summary.outputTokens).toBe(55_000_000);
@@ -100,8 +79,8 @@ describe("buildWrappedSummary", () => {
   });
 
   it("keeps the requested year, even across the local New Year boundary", () => {
-    const summary = buildWrappedSummary(
-      SAMPLE_PROFILE,
+    const summary = buildRecapSummary(
+      VIEWER,
       {
         ...SAMPLE_DAILY,
         days: [
@@ -126,12 +105,12 @@ describe("buildWrappedSummary", () => {
   });
 
   it("never borrows lifetime streaks from a different year", () => {
-    const summary = buildWrappedSummary(SAMPLE_PROFILE, SAMPLE_DAILY, 2024);
+    const summary = buildRecapSummary(VIEWER, { ...SAMPLE_DAILY, leaderboardRank: null }, 2024);
     expect(summary.daysInYear).toBe(366);
     expect(summary.longestStreakDays).toBe(0);
     expect(summary.activeDays).toBe(0);
     expect(summary.peakDay).toBeNull();
-    expect(summary.lifetimeSessions).toBe(42);
+    expect(summary.leaderboardRank).toBeNull();
   });
 
   it("counts all agents and combines a model used across agents on the same day", () => {
@@ -139,7 +118,7 @@ describe("buildWrappedSummary", () => {
       ...SAMPLE_DAILY.days[0]!,
       source: "agent-" + i,
     }));
-    const summary = buildWrappedSummary(SAMPLE_PROFILE, { ...SAMPLE_DAILY, days }, 2026);
+    const summary = buildRecapSummary(VIEWER, { ...SAMPLE_DAILY, days }, 2026);
     expect(summary.agents).toHaveLength(8);
     expect(summary.activeDays).toBe(1);
     expect(summary.dailySeries[0]?.segments).toMatchObject([{ model: "claude-opus-5", usd: 1600 }]);

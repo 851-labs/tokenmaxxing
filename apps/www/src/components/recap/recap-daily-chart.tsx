@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 
 import { formatDay, formatTokens, formatUsd } from "../../lib/format";
-import { getSeriesLegendModels, type WrappedDailyPoint } from "../../lib/wrapped";
+import { getSeriesLegendModels, type RecapDailyPoint } from "../../lib/recap";
 
-function WrappedDailyChart({ series }: { series: readonly WrappedDailyPoint[] }) {
+function RecapDailyChart({ series }: { series: readonly RecapDailyPoint[] }) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   // Every active day must remain selectable, including the true peak.
@@ -202,4 +202,4 @@ function WrappedDailyChart({ series }: { series: readonly WrappedDailyPoint[] })
   );
 }
 
-export { WrappedDailyChart };
+export { RecapDailyChart };

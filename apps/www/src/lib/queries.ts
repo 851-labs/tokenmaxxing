@@ -106,7 +106,8 @@ function cliLoginRequestQueryOptions(code: string) {
 
 function profileDailyQueryOptions(login: string, year?: number) {
   const key = queryKeys.profileDaily(login);
-  const range = year === undefined ? {} : { since: `${year}-01-01`, until: `${year}-12-31` };
+  const range =
+    year === undefined ? {} : { includeRank: true, since: `${year}-01-01`, until: `${year}-12-31` };
   return queryOptions({
     queryKey: year === undefined ? key : ([...key, year] as const),
     queryFn: () =>

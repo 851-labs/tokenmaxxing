@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import type { WrappedSummary } from "../../lib/wrapped";
-import { renderWrappedCardPng, type CardFinish, type CardFormat } from "./export-card";
+import type { RecapSummary } from "../../lib/recap";
+import { renderRecapCardPng, type CardFinish, type CardFormat } from "./export-card";
 
-interface WrappedCardProps {
+interface RecapCardProps {
   finish: CardFinish;
   format: CardFormat;
-  summary: WrappedSummary;
+  summary: RecapSummary;
 }
 
 // The preview and download share the same pixels, including the model legend
 // and every active day. Never offer an old image while a new one renders.
-function useWrappedImage({ summary, finish, format }: WrappedCardProps) {
-  const [result, setResult] = useState<(WrappedCardProps & { url: string | null }) | null>(null);
+function useRecapImage({ summary, finish, format }: RecapCardProps) {
+  const [result, setResult] = useState<(RecapCardProps & { url: string | null }) | null>(null);
   useEffect(() => {
     let disposed = false;
     let url: string | null = null;
-    void renderWrappedCardPng(summary, finish, format)
+    void renderRecapCardPng(summary, finish, format)
       .catch(() => null)
       .then((blob) => {
         if (disposed) return;
@@ -32,7 +32,7 @@ function useWrappedImage({ summary, finish, format }: WrappedCardProps) {
     : undefined;
 }
 
-function WrappedCard({
+function RecapCard({
   url,
   login,
   format,
@@ -72,7 +72,7 @@ function WrappedCard({
         {url ? (
           <img
             className="size-full object-contain"
-            alt={`${year} Wrapped for @${login}, ${format === "og" ? "link preview" : format}`}
+            alt={`${year} Recap for @${login}, ${format === "og" ? "link preview" : format}`}
             src={url}
           />
         ) : (
@@ -85,4 +85,4 @@ function WrappedCard({
   );
 }
 
-export { WrappedCard, useWrappedImage };
+export { RecapCard, useRecapImage };

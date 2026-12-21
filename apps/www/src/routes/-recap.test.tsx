@@ -16,7 +16,7 @@ import { githubStarsQueryOptions } from "../lib/github-stars";
 import { queryKeys } from "../lib/queries";
 import { Route } from "./__root";
 
-it("shows Wrapped across pages until dismissed and keeps it off OG cards", async () => {
+it("shows Recap across pages until dismissed and keeps it off OG cards", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const queryClient = new QueryClient();
   queryClient.setQueryData(queryKeys.me, {
@@ -48,7 +48,7 @@ it("shows Wrapped across pages until dismissed and keeps it off OG cards", async
   });
 
   const dismissButton = () =>
-    document.querySelector<HTMLButtonElement>('[aria-label="Hide Wrapped banner"]');
+    document.querySelector<HTMLButtonElement>('[aria-label="Hide Recap banner"]');
   expect(dismissButton()).not.toBeNull();
   await act(() => router.navigate({ to: "/stats" }));
   expect(dismissButton()).not.toBeNull();

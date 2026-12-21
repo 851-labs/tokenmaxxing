@@ -42,6 +42,7 @@ const PROFILE_INDEX_PAGE_SIZE = 1_000;
 
 interface DailyQuery {
   groupBy: ProfileDailyGroupBy;
+  includeRank?: boolean | undefined;
   since?: string | undefined;
   until?: string | undefined;
 }
@@ -163,11 +164,23 @@ const makeProfilesService = Effect.fn("makeProfilesService")(function* () {
       const { user } = yield* requireUser(login, viewerUserId);
       const now = new Date();
       const bounds = yield* profileDailyBounds(query, now);
-      const days = yield* repository
-        .daily(user.id, { groupBy: query.groupBy, ...bounds })
-        .pipe(Effect.orDie);
+      const [days, rank] = yield* Effect.all(
+        [
+          repository.daily(user.id, { groupBy: query.groupBy, ...bounds }),
+          // Ordinary chart reads only need this user's rows. Recap also ranks
+          // the user against everyone with visible usage in the same window.
+          query.includeRank
+            ? repository.leaderboardRank({ userId: user.id, ...bounds })
+            : Effect.succeed(undefined),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.orDie);
 
-      return { days, range: profileDailyRange(query, bounds, days, now) };
+      return {
+        days,
+        ...(rank === undefined ? {} : { leaderboardRank: rank }),
+        range: profileDailyRange(query, bounds, days, now),
+      };
     }),
     getIndex: Effect.fn("ProfilesService.getIndex")(function* (after) {
       // One extra row says whether another page follows.

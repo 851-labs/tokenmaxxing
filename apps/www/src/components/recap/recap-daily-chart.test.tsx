@@ -3,9 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { addDays } from "../../lib/dates";
 import { formatDay, formatUsd } from "../../lib/format";
-import { WrappedDailyChart } from "./wrapped-daily-chart";
+import { RecapDailyChart } from "./recap-daily-chart";
 
-describe("WrappedDailyChart", () => {
+describe("RecapDailyChart", () => {
   it("includes the last active day and its peak even with more than 120 active days", () => {
     const series = Array.from({ length: 365 }, (_, i) => {
       const date = addDays("2026-01-01", i);
@@ -18,7 +18,7 @@ describe("WrappedDailyChart", () => {
         totalUsd,
       };
     });
-    const html = renderToStaticMarkup(<WrappedDailyChart series={series} />);
+    const html = renderToStaticMarkup(<RecapDailyChart series={series} />);
     expect(html).toContain(formatDay("2026-12-31"));
     expect(html).toContain(formatUsd(14619));
     expect(html.match(/<g /g)).toHaveLength(365);

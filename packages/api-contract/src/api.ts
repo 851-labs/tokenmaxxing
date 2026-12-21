@@ -234,6 +234,7 @@ class ProfilesGroup extends HttpApiGroup.make("profiles")
       },
       query: {
         groupBy: Schema.optional(ProfileDailyGroupBy),
+        includeRank: Schema.optional(Schema.Boolean),
         since: Schema.optional(DateKey),
         until: Schema.optional(DateKey),
       },

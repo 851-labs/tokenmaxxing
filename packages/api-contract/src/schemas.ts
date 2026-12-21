@@ -823,6 +823,10 @@ type ProfileDailyRange = typeof ProfileDailyRange.Type;
 
 const ProfileDailyResponse = Schema.Struct({
   days: Schema.Array(ProfileDailyRow),
+  /** When requested, the profile's spend rank over the same inclusive usage window. */
+  leaderboardRank: Schema.optionalKey(
+    Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  ),
   range: ProfileDailyRange,
 });
 

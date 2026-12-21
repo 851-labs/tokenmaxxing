@@ -1,8 +1,7 @@
 import { avatarFetchUrl } from "../../lib/favicon-svg";
-import { DEFAULT_FAVICON_URL } from "../../lib/favicon";
 import { formatInteger, formatTokens, formatUsd } from "../../lib/format";
 import { SITE_NAME } from "../../lib/site";
-import { getIdenticonGrid, getSeriesLegendModels, type WrappedSummary } from "../../lib/wrapped";
+import { getIdenticonGrid, getSeriesLegendModels, type RecapSummary } from "../../lib/recap";
 
 type CardFinish = "dark" | "light";
 type CardFormat = "og" | "square" | "story";
@@ -52,8 +51,8 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-async function renderWrappedCardPng(
-  summary: WrappedSummary,
+async function renderRecapCardPng(
+  summary: RecapSummary,
   finish: CardFinish,
   format: CardFormat,
 ): Promise<Blob | null> {
@@ -75,7 +74,7 @@ async function renderWrappedCardPng(
   ctx.fillStyle = p.bg;
   ctx.fillRect(0, 0, width, height);
 
-  const headerH = format === "og" ? 72 : 84;
+  const identityH = format === "og" ? 100 : 120;
   const footerH = format === "og" ? 56 : 68;
   const padX = format === "og" ? 36 : 44;
 
@@ -90,36 +89,14 @@ async function renderWrappedCardPng(
     ctx.stroke();
   };
 
-  line(0, headerH, width, headerH);
+  line(0, identityH, width, identityH);
   line(0, height - footerH, width, height - footerH);
 
   const avatarUrl = summary.avatarUrl && avatarFetchUrl(summary.avatarUrl);
-  const [icon, avatar] = await Promise.all([
-    loadImage(DEFAULT_FAVICON_URL),
-    avatarUrl ? loadImage(avatarUrl) : null,
-  ]);
-  if (icon !== null) {
-    ctx.drawImage(icon, padX, (headerH - 32) / 2, 32, 32);
-  }
-
-  ctx.fillStyle = p.fg;
-  ctx.font = '600 20px "Geist Sans", system-ui, sans-serif';
-  ctx.textBaseline = "middle";
-  ctx.fillText(SITE_NAME, padX + 44, headerH / 2);
-
-  ctx.fillStyle = p.muted;
-  ctx.font = '500 14px "Geist Sans", system-ui, sans-serif';
-  ctx.textAlign = "right";
-  ctx.fillText(`${summary.year} Wrapped`, width - padX, headerH / 2);
-  ctx.textAlign = "left";
-
-  const identityH = format === "og" ? 100 : 120;
-  const contentTop = headerH;
-  line(0, contentTop + identityH, width, contentTop + identityH);
-
+  const avatar = avatarUrl ? await loadImage(avatarUrl) : null;
   const avSize = format === "og" ? 52 : 60;
   const avX = padX;
-  const avY = contentTop + (identityH - avSize) / 2;
+  const avY = (identityH - avSize) / 2;
 
   if (avatar !== null) {
     ctx.drawImage(avatar, avX, avY, avSize, avSize);
@@ -150,27 +127,17 @@ async function renderWrappedCardPng(
 
   ctx.fillStyle = p.fg;
   ctx.font = `600 ${format === "og" ? 30 : 34}px "Geist Sans", system-ui, sans-serif`;
-  ctx.fillText(
-    summary.login,
-    avX + avSize + 20,
-    avY + avSize / 2 - 9,
-    width - 2 * padX - avSize - 20,
-  );
+  ctx.textBaseline = "middle";
+  ctx.fillText(summary.login, avX + avSize + 20, identityH / 2, width - 2 * padX - avSize - 20);
 
-  const subtitle =
-    summary.leaderboardRank === null
-      ? `${summary.year}`
-      : `30-day rank #${formatInteger(summary.leaderboardRank)} · ${summary.year}`;
-  ctx.fillStyle = p.muted;
-  ctx.font = '500 14px "Geist Sans", system-ui, sans-serif';
-  ctx.fillText(subtitle, avX + avSize + 20, avY + avSize / 2 + 18);
-
-  const gridTop = contentTop + identityH;
   const topModelName = summary.models[0]?.model ?? "—";
   const metrics = [
     { label: "TOTAL SPEND", value: formatUsd(summary.totalSpendUsd) },
     { label: "TOTAL TOKENS", value: formatTokens(summary.totalTokens) },
-    { label: "ALL-TIME SESSIONS", value: formatInteger(summary.lifetimeSessions) },
+    {
+      label: "ANNUAL SPEND RANK",
+      value: summary.leaderboardRank === null ? "—" : `#${formatInteger(summary.leaderboardRank)}`,
+    },
     { label: "TOP SPEND MODEL", value: topModelName },
     {
       label: "LONGEST STREAK",
@@ -189,7 +156,7 @@ async function renderWrappedCardPng(
     const col = index % cols;
     const row = Math.floor(index / cols);
     const x = col * cellW;
-    const y = gridTop + row * cellH;
+    const y = identityH + row * cellH;
 
     if (col > 0) {
       line(x, y, x, y + cellH);
@@ -200,14 +167,14 @@ async function renderWrappedCardPng(
 
     ctx.fillStyle = p.muted;
     ctx.font = '500 12px "Geist Sans", system-ui, sans-serif';
-    ctx.fillText(metric.label, x + padX, y + 36);
+    ctx.fillText(metric.label, x + padX, y + cellH / 2 - 22);
 
     ctx.fillStyle = p.fg;
     ctx.font = `600 ${format === "og" ? 28 : 34}px "Geist Sans", system-ui, sans-serif`;
-    ctx.fillText(metric.value, x + padX, y + 80, cellW - 2 * padX);
+    ctx.fillText(metric.value, x + padX, y + cellH / 2 + 20, cellW - 2 * padX);
   }
 
-  const afterGridY = gridTop + rows * cellH;
+  const afterGridY = identityH + rows * cellH;
   line(0, afterGridY, width, afterGridY);
 
   const chartBottom = height - footerH;
@@ -259,19 +226,12 @@ async function renderWrappedCardPng(
   ctx.font = '400 13px "Geist Mono", monospace';
   ctx.fillText(`${SITE_NAME}/${summary.login}`, padX, height - footerH / 2);
 
-  if (summary.leaderboardRank !== null) {
-    ctx.textAlign = "right";
-    ctx.font = '400 13px "Geist Sans", system-ui, sans-serif';
-    ctx.fillText(
-      `30-day rank #${formatInteger(summary.leaderboardRank)}`,
-      width - padX,
-      height - footerH / 2,
-    );
-    ctx.textAlign = "left";
-  }
+  ctx.textAlign = "right";
+  ctx.font = '500 14px "Geist Sans", system-ui, sans-serif';
+  ctx.fillText(`${summary.year} Recap`, width - padX, height - footerH / 2);
 
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
-export { renderWrappedCardPng };
+export { renderRecapCardPng };
 export type { CardFinish, CardFormat };
