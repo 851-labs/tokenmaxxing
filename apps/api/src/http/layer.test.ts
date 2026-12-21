@@ -656,7 +656,7 @@ describe("api wiring over real services", () => {
           : new Request(request, { method: "POST", body: JSON.stringify(body) }),
       );
       expect(response.status).toBe(expected);
-      if (body === undefined && expected === 200)
+      if ((body === undefined || path === "/preview") && expected === 200)
         expect(response.headers.get("cache-control")).toBe("private, no-store");
       return response.json() as Promise<{ id: string; inviteCode: string; entries: unknown[] }>;
     };
@@ -670,6 +670,13 @@ describe("api wiring over real services", () => {
     await call("cy", "/join", { code: id }, 400);
     const { inviteCode } = await call("user_1", view);
     expect(inviteCode).toBeTruthy();
+    const preview = (user: string, expected = 200) =>
+      call(user, "/preview", { code: inviteCode }, expected);
+    await preview("anonymous", 401);
+    await preview("hidden", 400);
+    expect(await preview("bea")).toEqual({ id, name: "Example", owner: "alex", member: false });
+    expect(await call("bea")).toEqual([]);
+    await call("bea", view, undefined, 403);
     await call("hidden", "/join", { code: inviteCode }, 400);
     await call("hidden", "", { name: "Hidden" }, 400);
     sqlite.exec("update users set shadow_banned_at = null where id = 'hidden'");
@@ -677,10 +684,12 @@ describe("api wiring over real services", () => {
       expect(await call(member, "/join", { code: inviteCode.toLowerCase() })).toEqual({ id });
     }
     sqlite.exec("update users set shadow_banned_at = 1 where id = 'hidden'");
+    expect(await preview("bea")).toEqual({ id, name: "Example", owner: "alex", member: true });
     expect(await call("hidden")).toEqual([]);
     await call("hidden", view, undefined, 403);
     sqlite.exec("update users set shadow_banned_at = 1 where id = 'user_1'");
     expect(await call("bea")).toEqual([]);
+    await preview("cy", 400);
     await call("cy", "/join", { code: inviteCode }, 400);
     await call("bea", view, undefined, 403);
     sqlite.exec("update users set shadow_banned_at = null where id = 'user_1'");
@@ -753,6 +762,7 @@ describe("api wiring over real services", () => {
     expect((await call("user_1", view)).inviteCode).toBe(inviteCode);
     await call("user_1", manage, { action: "remove", login: "bea" });
     await call("bea", view, undefined, 403);
+    await preview("bea", 400);
     await call("bea", "/join", { code: inviteCode }, 400);
     const next = (await call("user_1", view)).inviteCode;
     await call("cy", "/join", { code: next });

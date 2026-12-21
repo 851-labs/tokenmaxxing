@@ -1,7 +1,8 @@
-import { Plus, UsersThree, UserPlus, SignOut, Gear, Key } from "@phosphor-icons/react/ssr";
+import { Plus, UsersThree, UserPlus, SignOut, Gear } from "@phosphor-icons/react/ssr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useSearch, useNavigate } from "@tanstack/react-router";
 import type { LeaderboardMetric, PrivateBoard, UsageRangeId } from "@tokenmaxxing/api-contract";
+import * as Schema from "effect/Schema";
 import { useState } from "react";
 
 import { Button } from "../../../components/ui/button";
@@ -16,12 +17,16 @@ import {
   standingsQueryOptions,
   queryKeys,
 } from "../../../lib/queries";
+import { optionalSearchParam } from "../../../lib/search";
 import { pageHead } from "../../../lib/seo";
 import { DEFAULT_USAGE_RANGE, USAGE_RANGE_MENU_OPTIONS } from "../../../lib/usage-ranges";
 import { BoardDialog, type Panel } from "./-board-dialog";
 import { Standings } from "./-standings";
 
 const Route = createFileRoute("/_authed/leaderboard/private")({
+  validateSearch: Schema.toStandardSchemaV1(
+    Schema.Struct({ board: optionalSearchParam(Schema.String) }),
+  ),
   head: () =>
     pageHead({
       noindex: true,
@@ -39,17 +44,23 @@ function BoardsPage() {
 function Boards({ viewerId, login }: { viewerId: string; login: string }) {
   const client = useQueryClient();
   const boards = useQuery(boardsQueryOptions(viewerId));
-  const [selected, select] = useState<string>();
+  const selected = useSearch({ strict: false, select: (search) => search.board });
+  const navigate = useNavigate();
+  const select = (id?: string) =>
+    navigate({
+      to: "/leaderboard/private",
+      search: id ? { board: id } : {},
+      replace: true,
+      resetScroll: false,
+    });
   const [dialog, setDialog] = useState<{ panel: Panel; boardId: string | undefined } | null>(null);
   const [range, setRange] = useState<UsageRangeId>(DEFAULT_USAGE_RANGE);
   const [metric, setMetric] = useState<LeaderboardMetric>("tokens");
   const board = boards.data?.find((b) => b.id === selected) ?? boards.data?.[0];
   // A background list refresh must never retarget a confirmation or expose
-  // a different board's invite code if the selected board disappears.
+  // a different board's invite link if the selected board disappears.
   const setPanel = (panel: Panel | null, id = dialog?.boardId ?? board?.id) => {
-    setDialog(
-      panel ? { panel, boardId: panel === "create" || panel === "join" ? undefined : id } : null,
-    );
+    setDialog(panel ? { panel, boardId: panel === "create" ? undefined : id } : null);
   };
   const standings = useQuery({
     ...standingsQueryOptions(viewerId, board?.id ?? "", range, metric),
@@ -65,23 +76,17 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
       queryKey: queryKeys.boards(viewerId),
       exact: membershipChanged,
     });
-    if (id) select(id);
+    if (membershipChanged) await select(id);
   };
 
   return (
     <div className="min-h-[64vh] pb-10">
       <header className="flex flex-wrap items-center justify-between gap-4 px-4 pt-8 pb-6">
         <h1 className="text-2xl font-semibold tracking-tight">Private Leaderboards</h1>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => setPanel("join")}>
-            <Key className="size-4" />
-            Join with code
-          </Button>
-          <Button size="sm" onClick={() => setPanel("create")}>
-            <Plus className="size-4" />
-            Create board
-          </Button>
-        </div>
+        <Button size="sm" onClick={() => setPanel("create")}>
+          <Plus className="size-4" />
+          Create board
+        </Button>
       </header>
       {boards.isError ? (
         <Retry refresh={() => void boards.refetch()} />
@@ -92,8 +97,7 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
           <UsersThree className="mb-4 size-10 text-accent" />
           <h2 className="text-lg font-semibold">Compare tokens with your group</h2>
           <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-            Create a board and send your friends the invite code, or join one with a code you
-            received.
+            Create a board to invite friends, or open an invite link to join an existing board.
           </p>
         </div>
       ) : (
@@ -169,7 +173,7 @@ function Boards({ viewerId, login }: { viewerId: string; login: string }) {
                     className="text-foreground underline underline-offset-4"
                     onClick={() => setPanel("invite")}
                   >
-                    Get your invite code
+                    Get your invite link
                   </Button>
                 </div>
               ) : null}

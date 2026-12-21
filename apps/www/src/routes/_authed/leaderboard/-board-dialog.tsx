@@ -13,12 +13,11 @@ import { errorMessage, runApi } from "../../../lib/api";
 
 const titles = {
   create: "Create a private leaderboard",
-  join: "Join a private leaderboard",
   invite: "Invite members",
   manage: "Manage board",
   leave: "Leave board?",
   remove: "Remove member?",
-  rotate: "Reset invite code?",
+  rotate: "Reset invite link?",
   delete: "Delete board?",
 };
 type Panel = keyof typeof titles;
@@ -36,17 +35,16 @@ function BoardDialog({ board, data, panel, setPanel, refresh, unavailable }: Pro
   const [remove, setRemove] = useState<string>();
   const [manual, setManual] = useState(false);
   const { copy, copiedKey } = useCopyToClipboard();
-  const code = data?.inviteCode?.match(/.{1,6}/g)?.join("-");
+  const link = data?.inviteCode
+    ? new URL(`/leaderboard/join#${data.inviteCode}`, window.location.origin).href
+    : undefined;
   const close = () => setPanel(null);
   const create = panel === "create";
-  const form = create || panel === "join";
   const current = remove ? "remove" : panel;
   const submit = useMutation({
-    mutationFn: async (command: BoardAction | "join" | "create") => {
+    mutationFn: async (command: BoardAction | "create") => {
       if (command === "create")
         return runApi((client) => client.me.createBoard({ payload: { name: input.trim() } }));
-      if (command === "join")
-        return runApi((client) => client.me.joinBoard({ payload: { code: input.trim() } }));
       if (board)
         await runApi((client) =>
           client.me.manageBoard({ params: { id: board.id }, payload: command }),
@@ -66,10 +64,10 @@ function BoardDialog({ board, data, panel, setPanel, refresh, unavailable }: Pro
   });
   const busy = submit.isPending;
   const messages = {
-    rotate: "The previous code will stop working. Current members will stay on the board.",
+    rotate: "The previous link will stop working. Current members will stay on the board.",
     delete: "This removes the board for everyone. Each member keeps their usage history.",
-    leave: "You’ll need a valid invite code to rejoin. Your usage history will stay intact.",
-    remove: "This will also reset the invite code so the old one can’t be used to rejoin.",
+    leave: "You’ll need a valid invite link to rejoin. Your usage history will stay intact.",
+    remove: "This also resets the invite link so the removed member can’t use it to rejoin.",
   };
   const confirm = remove
     ? ({ action: "remove", login: remove } as const)
@@ -87,30 +85,25 @@ function BoardDialog({ board, data, panel, setPanel, refresh, unavailable }: Pro
       <Dialog.Content
         title={titles[current]}
         description={
-          form
-            ? create
-              ? "Only members can see the standings. You’ll get a code to share after creating the board."
-              : "Enter the code from the board owner. Members will see your usage for the selected period, including days before you joined."
-            : board?.name
+          create ? "You’ll get a link to invite people after creating the board." : board?.name
         }
       >
-        {form ? (
+        {create ? (
           <form
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
-              submit.mutate(create ? "create" : "join");
+              submit.mutate("create");
             }}
           >
             <label className="block space-y-2">
-              <span className="font-medium">{create ? "Board name" : "Invite code"}</span>
+              <span className="font-medium">Board name</span>
               <Input
                 value={input}
                 required
                 autoComplete="off"
-                maxLength={create ? 48 : 64}
-                placeholder={create ? "e.g. Weekend builders" : "XXXXXX-XXXXXX-XXXXXX-XXXXXX"}
-                className={create ? "" : "font-mono"}
+                maxLength={48}
+                placeholder="e.g. Weekend builders"
                 onChange={(e) => setInput(e.target.value)}
               />
             </label>
@@ -119,7 +112,7 @@ function BoardDialog({ board, data, panel, setPanel, refresh, unavailable }: Pro
                 Cancel
               </Button>
               <Button type="submit" size="sm" disabled={busy || !input.trim()}>
-                {create ? "Create board" : "Join board"}
+                Create board
               </Button>
             </div>
           </form>
@@ -152,16 +145,19 @@ function BoardDialog({ board, data, panel, setPanel, refresh, unavailable }: Pro
             </div>
           </div>
         ) : panel === "invite" ? (
-          code ? (
+          link ? (
             <div className="space-y-4">
-              <p>
-                Send this code to your group. Anyone with it can join from{" "}
-                <strong>Private boards → Join with code</strong>.
-              </p>
-              <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-muted/40 p-3">
-                <code className="select-all wrap-anywhere text-sm">{code}</code>
-                <Button size="sm" onClick={async () => setManual(!(await copy(code, code)))}>
-                  {copiedKey === code ? (
+              <p>Anyone with this link can sign in and join the board.</p>
+              <div className="flex items-center gap-2">
+                <Input
+                  aria-label="Invite link"
+                  className="min-w-0 flex-1"
+                  readOnly
+                  value={link}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+                <Button size="sm" onClick={async () => setManual(!(await copy(link, link)))}>
+                  {copiedKey === link ? (
                     <>
                       <Check className="size-4" />
                       Copied
@@ -169,19 +165,19 @@ function BoardDialog({ board, data, panel, setPanel, refresh, unavailable }: Pro
                   ) : (
                     <>
                       <Copy className="size-4" />
-                      Copy code
+                      Copy link
                     </>
                   )}
                 </Button>
               </div>
-              {manual && <p role="status">Select the code above to copy it manually.</p>}
+              {manual && <p role="status">Select the link and copy it manually.</p>}
               <Button variant="ghost" onClick={() => setPanel("rotate")}>
                 <ArrowsClockwise className="size-4" />
-                Reset invite code
+                Reset invite link
               </Button>
             </div>
           ) : (
-            <ErrorText>Only the board owner can share an invite code.</ErrorText>
+            <ErrorText>Only the board owner can share an invite link.</ErrorText>
           )
         ) : (
           <div>

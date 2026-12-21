@@ -22,6 +22,7 @@ import { AllowCliToken, Authorization, CliAuth, ErrorBoundary } from "./middlewa
 import {
   AdminUsersResponse,
   BoardAction,
+  BoardInvite,
   BoardStandings,
   PrivateBoard,
   CliLoginApproveInput,
@@ -146,6 +147,13 @@ class MeGroup extends HttpApiGroup.make("me")
     HttpApiEndpoint.post("createBoard", "/me/boards", {
       payload: Schema.Struct({ name: Schema.String }),
       success: Schema.Struct({ id: Schema.String }),
+      error: BadRequest,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("previewBoardInvite", "/me/boards/preview", {
+      payload: Schema.Struct({ code: Schema.String }),
+      success: BoardInvite,
       error: BadRequest,
     }),
   )

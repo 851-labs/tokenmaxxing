@@ -178,6 +178,12 @@ const meHandlers = HttpApiBuilder.group(TokenmaxxingApi, "me", (handlers) =>
         return yield* (yield* BoardService).create((yield* CurrentUser).id, payload.name);
       }),
     )
+    .handle("previewBoardInvite", ({ payload }) =>
+      Effect.gen(function* () {
+        yield* cacheControl(PRIVATE_CACHE_CONTROL);
+        return yield* (yield* BoardService).preview((yield* CurrentUser).id, payload.code);
+      }),
+    )
     .handle("joinBoard", ({ payload }) =>
       Effect.gen(function* () {
         return yield* (yield* BoardService).join((yield* CurrentUser).id, payload.code);

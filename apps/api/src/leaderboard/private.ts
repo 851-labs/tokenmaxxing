@@ -2,6 +2,7 @@ import {
   BadRequest,
   Forbidden,
   type BoardAction,
+  type BoardInvite,
   type BoardStandings,
   usageRangeWindow,
   type UsageRangeId,
@@ -32,6 +33,7 @@ interface BoardServiceShape {
     metric: LeaderboardMetric,
   ): Effect.Effect<BoardStandings, Forbidden>;
   create(viewer: string, name: string): Effect.Effect<{ id: string }, BadRequest>;
+  preview(viewer: string, code: string): Effect.Effect<BoardInvite, BadRequest>;
   join(viewer: string, code: string): Effect.Effect<{ id: string }, BadRequest>;
   manage(viewer: string, id: string, command: BoardAction): Effect.Effect<void, Forbidden>;
 }
@@ -46,6 +48,16 @@ function inviteCode() {
   )
     .join("")
     .toUpperCase();
+}
+
+function normalizeInvite(code: string) {
+  return code.replace(/[\s-]/g, "").toUpperCase();
+}
+
+function invalidInvite() {
+  return new BadRequest({
+    message: "This invite link is invalid or has been reset. Ask the owner for a new link.",
+  });
 }
 
 // Hidden accounts must not retain invisible access to a group's roster.
@@ -191,8 +203,36 @@ const BoardServiceLive = Layer.effect(
         return { id };
       }),
 
+      // A link preview never grants access to standings or changes membership.
+      preview: Effect.fn("BoardService.preview")(function* (viewer, code) {
+        const [result] = yield* database
+          .use((db) =>
+            db
+              .select({
+                id: boards.id,
+                name: boards.name,
+                owner: users.login,
+                memberId: members.userId,
+              })
+              .from(boards)
+              .innerJoin(users, eq(users.id, boards.ownerId))
+              .leftJoin(members, and(eq(members.boardId, boards.id), eq(members.userId, viewer)))
+              .where(
+                and(
+                  eq(boards.inviteCode, normalizeInvite(code)),
+                  isNull(users.shadowBannedAt),
+                  visibleViewer(viewer),
+                ),
+              ),
+          )
+          .pipe(Effect.orDie);
+        if (!result) return yield* Effect.fail(invalidInvite());
+        const { memberId, ...board } = result;
+        return { ...board, member: memberId !== null };
+      }),
+
       join: Effect.fn("BoardService.join")(function* (viewer, code) {
-        const normalized = code.replace(/[\s-]/g, "").toUpperCase();
+        const normalized = normalizeInvite(code);
         // Check the code and add membership in one statement, including repeat joins.
         const [result] = yield* database
           .use((db) =>
@@ -206,10 +246,7 @@ const BoardServiceLive = Layer.effect(
             `),
           )
           .pipe(Effect.orDie);
-        if (!result)
-          return yield* Effect.fail(
-            new BadRequest({ message: "That invite code is invalid or has been reset." }),
-          );
+        if (!result) return yield* Effect.fail(invalidInvite());
         return result;
       }),
 

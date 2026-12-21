@@ -594,6 +594,9 @@ const PrivateBoard = Schema.Struct({
 });
 type PrivateBoard = typeof PrivateBoard.Type;
 
+const BoardInvite = PrivateBoard.mapFields(Struct.assign({ member: Schema.Boolean }));
+type BoardInvite = typeof BoardInvite.Type;
+
 const ProfileDailyRange = Schema.Struct({
   firstDate: Schema.String,
   lastDate: Schema.String,
@@ -1010,6 +1013,7 @@ type AdminUsersResponse = typeof AdminUsersResponse.Type;
 
 export {
   BoardAction,
+  BoardInvite,
   BoardStandings,
   PrivateBoard,
   AdminAccountDebugSummary,

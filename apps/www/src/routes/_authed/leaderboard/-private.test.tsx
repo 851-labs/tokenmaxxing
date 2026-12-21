@@ -23,7 +23,7 @@ const createBoard = vi.fn(async () => ({ id: "new" }));
 const standings = async () => ({
   metric: "tokens",
   range: { firstDate: "2026-10-23", lastDate: "2026-12-21" },
-  inviteCode: "ABCDEF",
+  inviteCode: "ABCDEF0123456789ABCDEF01",
   entries: [
     { user: { login: "alex", avatarUrl: null }, totalTokens: 0, spendUsd: 0, activeDays: 1 },
     { user: { login: "bea", avatarUrl: null }, totalTokens: 0, spendUsd: 0, activeDays: 0 },
@@ -86,6 +86,14 @@ async function click(name: string) {
   await settle();
 }
 
+it("shares a link with the invite in its fragment and no code-entry control", async () => {
+  expect(button("Join with code")).toBeUndefined();
+  await click("Invite members");
+  const link = document.querySelector<HTMLInputElement>('[aria-label="Invite link"]');
+  expect(link?.value).toBe(window.location.origin + "/leaderboard/join#ABCDEF0123456789ABCDEF01");
+  expect(button("Copy link")).toBeDefined();
+});
+
 it("ranks members with activity even when their total is zero", () => {
   expect(
     [...container.querySelectorAll("tbody tr")].map((row) => row.firstElementChild?.textContent),
@@ -119,5 +127,5 @@ it("never offers an existing board's invite if the list fails to refresh after c
   expect(createBoard).toHaveBeenCalledWith({ payload: { name: "New" } });
   const dialog = document.querySelector('[role="dialog"]');
   expect(dialog?.textContent).toContain("unavailable");
-  expect(dialog?.querySelector("code")).toBeNull();
+  expect(dialog?.querySelector('[aria-label="Invite link"]')).toBeNull();
 });

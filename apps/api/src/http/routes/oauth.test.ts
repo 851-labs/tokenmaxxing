@@ -106,6 +106,25 @@ describe("oauth routes", () => {
     expect(redirectPathFromOAuthState(state!)).toBe("/settings");
   });
 
+  it("returns to the board invite marker after sign-in", async () => {
+    const { handler } = oauthHandler();
+    const start = new URL("https://api.tokenmaxxing.sh/auth/github/start");
+    start.searchParams.set("redirect", "/leaderboard/join#resume");
+    const cookies = setCookies(
+      await handler(new Request(start, { headers: { host: start.host } })),
+    );
+    const state = cookieValue(cookies, "tmx_oauth_state")!;
+    const response = await handler(
+      callbackRequest(`code=abc&state=${state}`, {
+        tmx_oauth_pkce: cookieValue(cookies, "tmx_oauth_pkce")!,
+        tmx_oauth_state: state,
+      }),
+    );
+    expect(response.headers.get("location")).toBe(
+      "https://tokenmaxxing.sh/leaderboard/join#resume",
+    );
+  });
+
   it("exchanges with the PKCE verifier, clears round-trip cookies, and drops the prior session", async () => {
     const { calls, handler } = oauthHandler();
     const state = encodeOAuthState("nonce", "/settings");

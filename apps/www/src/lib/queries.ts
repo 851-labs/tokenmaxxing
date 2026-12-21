@@ -17,6 +17,7 @@ const queryKeys = {
   adminUsers: ["admin", "users"],
   /** A pending CLI login's device details, by its user code. */
   cliLoginRequest: (code: string) => ["me", "cliLogin", code] as const,
+  boardInvite: (viewer: string, code: string) => ["me", "boardInvite", viewer, code] as const,
   boards: (viewer: string) => ["me", "boards", viewer] as const,
   devices: ["me", "devices"],
   leaderboard: ["leaderboard"],
@@ -48,6 +49,15 @@ function ensureViewer(queryClient: QueryClient) {
   return queryClient.getQueryData(queryKeys.me) === null
     ? queryClient.fetchQuery({ ...meQueryOptions, staleTime: 0 })
     : queryClient.ensureQueryData(meQueryOptions);
+}
+
+function boardInviteQueryOptions(viewer: string, code: string) {
+  return queryOptions({
+    queryKey: queryKeys.boardInvite(viewer, code),
+    queryFn: () => runApi((client) => client.me.previewBoardInvite({ payload: { code } })),
+    retry: false,
+    gcTime: 0,
+  });
 }
 
 function boardsQueryOptions(viewer: string) {
@@ -164,6 +174,7 @@ async function invalidatePublicViews(queryClient: QueryClient, login?: string): 
 }
 
 export {
+  boardInviteQueryOptions,
   boardsQueryOptions,
   standingsQueryOptions,
   adminUsersQueryOptions,
