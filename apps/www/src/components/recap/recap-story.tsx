@@ -3,7 +3,7 @@ import {
   CaretLeft,
   CaretRight,
   DownloadSimple,
-  Link as LinkIcon,
+  CircleNotch,
   Pause,
   Play,
   X,
@@ -12,15 +12,20 @@ import { useQuery } from "@tanstack/react-query";
 import type { CSSProperties, HTMLAttributes, PointerEvent, KeyboardEvent } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard";
 import { DEFAULT_FAVICON_URL } from "../../lib/favicon";
-import { formatInteger, formatTokens, formatUsd } from "../../lib/format";
+
+import { formatInteger, formatMonthDay, formatTokens, formatUsd } from "../../lib/format";
 import { profileDailyQueryOptions } from "../../lib/queries";
-import { SITE_NAME, siteUrl } from "../../lib/site";
-import { buildRecapSummary, getIdenticonGrid, type RecapSummary } from "../../lib/recap";
+import { SITE_NAME } from "../../lib/site";
+import {
+  buildRecapSummary,
+  getIdenticonGrid,
+  MONTHS_LONG,
+  type RecapSummary,
+} from "../../lib/recap";
 import { AGENT_ICONS } from "../../routes/(home)/-components/agent-icons";
-import type { CardFinish, CardFormat } from "./export-card";
-import { RecapCard, useRecapFinish, useRecapImage } from "./recap-card";
+import { RecapCard } from "./recap-card";
+import { MonthlyBars, StreakCalendar, TokenCurve } from "./recap-charts";
 import { RecapDailyChart } from "./recap-daily-chart";
 
 type CardId =
@@ -29,65 +34,37 @@ type CardId =
   | "dailyPulse"
   | "intro"
   | "models"
+  | "timeline"
   | "peakMonth"
+  | "spendMonth"
   | "spend"
   | "total"
   | "yourCard";
 
 interface CardSpec {
-  beamOpacity: number;
   id: CardId;
   label: string;
   ms: number;
 }
 
 const ALL_CARDS: readonly CardSpec[] = [
-  { beamOpacity: 0.9, id: "intro", label: "Intro", ms: 5400 },
-  { beamOpacity: 0.85, id: "total", label: "Total tokens", ms: 6800 },
-  { beamOpacity: 0.82, id: "spend", label: "Total spend", ms: 6400 },
-  { beamOpacity: 0.85, id: "peakMonth", label: "Biggest month", ms: 6600 },
-  { beamOpacity: 0.5, id: "dailyPulse", label: "Daily spend", ms: 7200 },
-  { beamOpacity: 0.72, id: "models", label: "Top models", ms: 6800 },
-  { beamOpacity: 0.74, id: "agents", label: "Coding agents", ms: 6600 },
-  { beamOpacity: 0.72, id: "cadence", label: "Consistency", ms: 6800 },
-  { beamOpacity: 0.65, id: "yourCard", label: "Your card", ms: 0 },
+  { id: "intro", label: "Intro", ms: 5400 },
+  { id: "total", label: "Total tokens", ms: 6800 },
+  { id: "peakMonth", label: "Most tokens in a month", ms: 6600 },
+  { id: "spend", label: "Total spend", ms: 6400 },
+  { id: "spendMonth", label: "Most expensive month", ms: 6800 },
+  { id: "dailyPulse", label: "Most expensive days", ms: 7200 },
+  { id: "models", label: "Top models", ms: 6800 },
+  { id: "timeline", label: "Monthly leaders", ms: 8100 },
+  { id: "agents", label: "Coding agents", ms: 6600 },
+  { id: "cadence", label: "Longest streak", ms: 6800 },
+  { id: "yourCard", label: "Year in review", ms: 0 },
 ];
 
-const MONTHS_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-const WEEKDAYS_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+const MONTHS_SHORT = MONTHS_LONG.map((month) => month.slice(0, 3));
 const HOLD_MS = 220;
 const EXIT_MS = 180;
 const CLOSE_MS = 180;
-
-const GLYPH_EM: Record<string, number> = {
-  " ": 0.22,
-  $: 0.59,
-  "+": 0.53,
-  ",": 0.26,
-  ".": 0.26,
-};
-
-function numberEm(text: string): string {
-  let sum = 0.04;
-  for (const glyph of text) {
-    sum += GLYPH_EM[glyph] ?? (/\d/.test(glyph) ? 0.575 : 0.61);
-  }
-  return sum.toFixed(2);
-}
 
 function prefersReducedMotion() {
   return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -101,23 +78,20 @@ function CountUp({
   className = "",
   delay = 160,
   duration = 920,
-  prefix = "",
+  format = formatInteger,
   suffix = "",
   value,
 }: {
   className?: string;
   delay?: number;
   duration?: number;
-  prefix?: string;
+  format?: (value: number) => string;
   suffix?: string;
   value: number;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
 
-  const fmt = useCallback(
-    (num: number) => `${prefix}${formatInteger(Math.floor(num))}${suffix}`,
-    [prefix, suffix],
-  );
+  const fmt = useCallback((num: number) => `${format(Math.floor(num))}${suffix}`, [format, suffix]);
 
   const finalText = fmt(value);
 
@@ -157,6 +131,7 @@ function CountUp({
 
   return (
     <span
+      data-count={finalText}
       className={`tabular-nums ${className}`}
       style={{ display: "inline-grid", whiteSpace: "nowrap" }}
     >
@@ -201,18 +176,14 @@ function IntroCard({
   summary: RecapSummary | null;
 }) {
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
-  const agentCount = summary?.agents.length ?? 0;
 
   return (
     <div className="tm-duo">
       <div className="flex flex-col items-start gap-4">
-        <In i={0}>
-          <p className="text-sm font-semibold text-foreground/70">Tokenmaxxing Recap {year}</p>
-        </In>
-        <In i={1} className="tm-scrim">
+        <In i={1}>
           <h2 className="wrap-anywhere text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.04em] text-foreground sm:text-5xl lg:text-[3.5rem]">
             <span className="text-recap-accent">@{login},</span>
-            <span className="block">your {year} in tokens.</span>
+            <span className="block">here’s your {year} in tokens.</span>
           </h2>
         </In>
         <In i={2}>
@@ -223,23 +194,15 @@ function IntroCard({
                 ? "Could not load usage data right now. Close and try again."
                 : summary.activeDays === 0
                   ? `No usage recorded for ${year}.`
-                  : `${formatInteger(summary.activeDays)} active ${summary.activeDays === 1 ? "day" : "days"} across ${agentCount} coding ${agentCount === 1 ? "agent" : "agents"}.`}
+                  : summary.activeDays === summary.longestStreakDays
+                    ? null
+                    : `You were active on ${formatInteger(summary.activeDays)} days.`}
           </p>
         </In>
-        {!loading && !error && summary !== null && summary.activeDays > 0 ? (
-          <In i={3} className="mt-3">
-            <span className="text-sm font-medium text-muted-foreground">
-              Tap or click to continue
-            </span>
-          </In>
-        ) : null}
       </div>
 
       <In i={1} className="flex items-center justify-center">
-        <div
-          data-focal=""
-          className="flex size-44 items-center justify-center border border-border bg-card sm:size-56"
-        >
+        <div className="flex size-44 items-center justify-center border border-border bg-card sm:size-56">
           {avatarUrl && avatarUrl !== failedAvatar ? (
             <img
               alt=""
@@ -267,73 +230,44 @@ function IntroCard({
 
 function TotalCard({ summary }: { summary: RecapSummary }) {
   const parts = [
-    { color: "var(--accent)", label: "Input & cache", value: summary.inputAndCacheTokens },
-    { color: "var(--foreground)", label: "Output", value: summary.outputTokens },
+    { label: "Input & cache", value: summary.inputAndCacheTokens },
+    { label: "Output", value: summary.outputTokens },
   ];
   const total = Math.max(summary.totalTokens, 1);
-  const heroText = formatInteger(summary.totalTokens);
-
   return (
     <div className="tm-duo">
-      <div className="flex min-w-0 flex-col items-start">
+      <div>
         <In i={0}>
-          <p className="text-sm font-semibold text-recap-accent">Total tokens</p>
+          <h2 className="tm-story-line">
+            You used{" "}
+            <strong>
+              <CountUp value={summary.totalTokens} format={formatTokens} duration={1050} />{" "}
+              {summary.totalTokens === 1 ? "token" : "tokens"}
+            </strong>{" "}
+            this year.
+          </h2>
         </In>
-        <In i={1} className="tm-scrim mt-3 w-full" data-focal="">
-          <p
-            className="tm-hero tm-fit font-bold tracking-[-0.05em] text-foreground"
-            data-one={heroText.startsWith("1") ? "" : undefined}
-            style={{ "--em": numberEm(heroText) } as CSSProperties}
-          >
-            <CountUp delay={160} duration={1050} value={summary.totalTokens} />
-          </p>
-        </In>
-        <In i={2}>
-          <p className="mt-3 text-lg font-medium text-foreground/75 sm:text-xl">
-            tokens processed in {summary.year}
-          </p>
-        </In>
-        <In i={3}>
-          <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground tabular-nums">
-            {formatTokens(summary.inputAndCacheTokens)} input and cached tokens alongside{" "}
-            {formatTokens(summary.outputTokens)} generated output tokens.
-          </p>
-        </In>
+        {summary.halfwayDate && summary.activeDays > 1 && (
+          <In i={1} className="tm-story-detail">
+            You reached the halfway mark on{" "}
+            <span className="font-medium text-foreground">
+              {formatMonthDay(summary.halfwayDate)}
+            </span>
+            .
+          </In>
+        )}
       </div>
 
-      <In i={3} className="border-t border-border pt-5">
-        <div className="mb-3 flex items-baseline justify-between text-sm">
-          <span className="font-semibold text-foreground/75">Token breakdown</span>
-          <span className="text-muted-foreground tabular-nums">
-            {formatTokens(summary.totalTokens)} total
-          </span>
-        </div>
-        <div
-          className="tm-grow-x flex h-2.5 w-full gap-0.5 overflow-hidden bg-foreground/[0.06]"
-          style={{ "--i": 3 } as CSSProperties}
-        >
-          {parts.map((part) => (
-            <span
-              key={part.label}
-              className="block h-full"
-              style={{
-                backgroundColor: part.color,
-                flex: `${part.value / total} 1 0`,
-              }}
-            />
-          ))}
-        </div>
-        <ol className="mt-5 divide-y divide-border border-t border-border">
+      <In i={3}>
+        <TokenCurve summary={summary} />
+        <div className="mt-3 divide-y divide-border border-t border-border">
           {parts.map((part, idx) => (
             <In
               i={4 + idx}
               key={part.label}
               className="flex items-center justify-between py-3 text-sm"
             >
-              <span className="flex items-center gap-2.5 text-foreground/75">
-                <span className="size-2.5 shrink-0" style={{ backgroundColor: part.color }} />
-                <span>{part.label}</span>
-              </span>
+              <span className="text-foreground/75">{part.label}</span>
               <span className="font-semibold text-foreground tabular-nums">
                 {formatTokens(part.value)}{" "}
                 <span className="ml-2 font-normal text-muted-foreground">
@@ -342,63 +276,52 @@ function TotalCard({ summary }: { summary: RecapSummary }) {
               </span>
             </In>
           ))}
-        </ol>
+        </div>
       </In>
     </div>
   );
 }
 
 function SpendCard({ summary }: { summary: RecapSummary }) {
-  const roundedSpend = Math.round(summary.totalSpendUsd);
   const heroText = formatUsd(summary.totalSpendUsd);
   const avgPerDay = formatUsd(summary.totalSpendUsd / Math.max(summary.activeDays, 1));
   const stats = [
+    ...(summary.leaderboardRank === null
+      ? []
+      : [{ label: "Spend rank", value: `#${formatInteger(summary.leaderboardRank)}` }]),
+    ...(summary.activeDays > 1 ? [{ label: "Per active day", value: avgPerDay }] : []),
     {
-      label: "Spend Rank",
-      value: summary.leaderboardRank === null ? "—" : `#${formatInteger(summary.leaderboardRank)}`,
+      label: "Per million tokens",
+      value: formatUsd((summary.totalSpendUsd * 1e6) / summary.totalTokens),
     },
-    { label: "Active days", value: `${summary.activeDays} of ${summary.daysInYear}` },
-    { label: "Average per active day", value: avgPerDay },
-    { label: "Peak day spend", value: formatUsd(summary.peakDay?.spendUsd ?? 0) },
   ];
 
   return (
     <div className="flex flex-1 flex-col justify-center">
-      <div className="flex flex-col items-start">
-        <In i={0}>
-          <p className="text-sm font-semibold text-recap-accent">Total spend</p>
-        </In>
-        <In i={1} className="tm-scrim mt-3 w-full" data-focal="">
-          <p
-            className="tm-hero tm-fit font-bold tracking-[-0.05em] text-foreground"
-            style={{ "--em": numberEm(heroText), "--fw": 78 } as CSSProperties}
-          >
-            {summary.totalSpendUsd < 100 || summary.totalSpendUsd >= 1e6 ? (
-              heroText
-            ) : (
-              <CountUp delay={160} duration={950} prefix="$" value={roundedSpend} />
-            )}
-          </p>
-        </In>
-        <In i={2}>
-          <p className="mt-3 text-lg font-medium text-foreground/75 sm:text-xl">
-            in API-equivalent compute spend
-          </p>
-        </In>
-        <In i={3}>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground tabular-nums">
-            Calculated locally from model token pricing across {summary.activeDays} active days in{" "}
-            {summary.year}.
-          </p>
-        </In>
-      </div>
-
-      <dl className="mt-10 grid grid-cols-2 border-y border-border sm:grid-cols-4 sm:divide-x sm:divide-border">
+      <In i={0} className="text-sm font-semibold text-recap-accent">
+        Total spend
+      </In>
+      <In i={1} className="mt-3">
+        <h2
+          className="tm-spend font-bold tracking-[-0.055em] tabular-nums"
+          style={{ "--digits": heroText.length } as CSSProperties}
+        >
+          {summary.totalSpendUsd < 100 || summary.totalSpendUsd >= 1e6 ? (
+            heroText
+          ) : (
+            <CountUp duration={950} value={Math.round(summary.totalSpendUsd)} format={formatUsd} />
+          )}
+        </h2>
+      </In>
+      <In i={2} className="mt-3 text-lg font-medium text-foreground/75 sm:text-xl">
+        in API-equivalent compute spend
+      </In>
+      <dl className="mt-10 grid grid-flow-col auto-cols-fr divide-x divide-border border-y border-border">
         {stats.map((stat, idx) => (
           <In
             i={4 + idx}
             key={stat.label}
-            className="flex flex-col gap-1.5 py-4 pr-4 sm:px-5 sm:first:pl-0 sm:last:pr-0"
+            className="flex flex-col justify-between gap-1.5 px-2 py-4 first:pl-0 last:pr-0 sm:px-5"
           >
             <dt className="text-xs font-medium text-muted-foreground">{stat.label}</dt>
             <dd className="text-xl font-semibold tracking-[-0.02em] text-foreground tabular-nums sm:text-2xl">
@@ -412,103 +335,225 @@ function SpendCard({ summary }: { summary: RecapSummary }) {
 }
 
 function PeakMonthCard({ summary }: { summary: RecapSummary }) {
-  const maxVal = summary.busiestMonth.spendUsd;
-  const peakIdx = summary.busiestMonth.index;
-
+  const comparison = summary.monthComparison;
+  if (!comparison) return null;
+  const { peak, from, to, tokens } = comparison;
+  const peakTokens = summary.monthlyTokens[peak]!;
+  const name = MONTHS_LONG[peak]!;
+  const combined = from !== to;
+  const label = combined ? `${MONTHS_SHORT[from]} – ${MONTHS_SHORT[to]}` : MONTHS_LONG[from]!;
+  const ratio = peakTokens / tokens;
+  const first = summary.monthlyTokens.findIndex(Boolean);
+  const last = summary.monthlyTokens.findLastIndex(Boolean);
+  const compact = last - first < 6;
+  const start = compact ? first : 0;
+  const months = compact ? summary.monthlyTokens.slice(first, last + 1) : summary.monthlyTokens;
+  const description = combined
+    ? `That’s more than you used from ${MONTHS_LONG[from]} through ${MONTHS_LONG[to]} combined.`
+    : ratio === 1
+      ? null
+      : ratio < 1.05
+        ? `It was just ahead of ${label}.`
+        : ratio < 2
+          ? `That’s ${Math.round((ratio - 1) * 100)}% more than in ${label}, your next busiest month.`
+          : `That’s ${ratio.toLocaleString("en-US", { maximumFractionDigits: 1 })}× as many as in ${label}, your next busiest month.`;
   return (
     <div className="tm-duo">
-      <div className="flex min-w-0 flex-col items-start">
+      <div>
         <In i={0}>
-          <p className="text-sm font-semibold text-recap-accent">Biggest month</p>
+          <h2 className="tm-story-line">
+            {ratio === 1 ? (
+              <>
+                <strong>{name}</strong> and <strong>{label}</strong> tied for the most tokens.
+              </>
+            ) : (
+              <>
+                You used the most tokens in <strong>{name}.</strong>
+              </>
+            )}
+          </h2>
         </In>
-        <In i={1} className="tm-scrim mt-3 w-full" data-focal="">
-          <p
-            className="tm-hero tm-fit font-bold tracking-[-0.05em] text-foreground"
-            data-word=""
-            style={{ "--em": (summary.busiestMonth.name.length * 0.6).toFixed(2) } as CSSProperties}
-          >
-            {summary.busiestMonth.name}
-          </p>
-        </In>
-        <In i={2}>
-          <p className="mt-3 text-lg font-medium text-foreground/75 tabular-nums sm:text-xl">
-            {formatUsd(summary.busiestMonth.spendUsd)} in API-equivalent spend
-          </p>
-        </In>
-        {summary.peakDay !== null ? (
-          <In i={3}>
-            <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground tabular-nums">
-              Your most expensive day was {summary.peakDay.fullDateLabel}:{" "}
-              {formatUsd(summary.peakDay.spendUsd)}.
-            </p>
+        {description && (
+          <In i={1} className="tm-story-detail">
+            {description}
           </In>
-        ) : null}
+        )}
       </div>
-
-      <In i={3} className="border-t border-border pt-5">
-        <div className="mb-4 flex items-baseline justify-between text-sm">
-          <span className="font-semibold text-foreground/75">Monthly spend</span>
-          <span className="text-muted-foreground tabular-nums">Peak {formatUsd(maxVal)}</span>
+      <In i={3}>
+        <div className="border-b border-border pb-3">
+          <MonthlyBars
+            values={months}
+            first={start}
+            highlight={peak}
+            compareFrom={from}
+            compareTo={to}
+          />
         </div>
-        <div className="flex h-48 items-end gap-1.5 border-b border-border pb-3 sm:h-56 sm:gap-2">
-          {summary.monthlySpend.map((val, idx) => {
-            const isPeak = idx === peakIdx;
-            const hPct = val > 0 ? (val / maxVal) * 100 : 0;
-            return (
-              <div
-                key={MONTHS_SHORT[idx]}
-                className="flex h-full flex-1 flex-col items-center justify-end gap-2"
-              >
-                <div className="relative flex h-full w-full items-end">
-                  <span
-                    className={`tm-grow-y block w-full ${isPeak ? "bg-accent" : "bg-foreground/25"}`}
-                    style={
-                      {
-                        "--i": idx,
-                        height: `${hPct}%`,
-                      } as CSSProperties
-                    }
-                  />
-                </div>
-                <span
-                  className={`text-[11px] font-medium ${isPeak ? "text-foreground" : "text-muted-foreground"}`}
-                >
-                  <span className="hidden sm:inline">{MONTHS_SHORT[idx]}</span>
-                  <span className="sm:hidden">{MONTHS_SHORT[idx]?.slice(0, 1)}</span>
-                </span>
-              </div>
-            );
-          })}
-        </div>
+        <dl className="mt-4 grid grid-cols-2 divide-x divide-border">
+          {(
+            [
+              [name, peakTokens],
+              [label, tokens],
+            ] as const
+          ).map(([period, value], index) => (
+            <div className="last:pl-5" key={period}>
+              <dt className="flex items-center gap-2 text-sm text-foreground/75">
+                <span className={`size-2.5 ${index === 0 ? "bg-accent" : "bg-foreground/60"}`} />
+                {period}
+              </dt>
+              <dd className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
+                {formatTokens(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </In>
     </div>
   );
 }
 
-function DailyPulseCard({ summary }: { summary: RecapSummary }) {
+function SpendMonthCard({ summary }: { summary: RecapSummary }) {
+  const { monthlySpend, peakSpendMonths, totalSpendUsd } = summary;
+  const peak = peakSpendMonths[0];
+  if (peak === undefined) return null;
+  const amount = monthlySpend[peak]!;
+  const share = Number(((100 * amount) / totalSpendUsd).toFixed(1));
+  const tied = peakSpendMonths.length > 1;
+  const first = monthlySpend.findIndex(Boolean);
+  const last = monthlySpend.findLastIndex(Boolean);
+  const compact = last - first < 6;
+  const start = compact ? first : 0;
+  const months = compact ? monthlySpend.slice(first, last + 1) : monthlySpend;
   return (
-    <div className="tm-daily flex flex-1 flex-col justify-center gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <In i={0}>
-            <p className="text-sm font-semibold text-recap-accent">Daily spend</p>
-          </In>
-          {summary.peakDay !== null ? (
-            <In i={1} className="mt-2" data-focal="">
-              <h2 className="text-2xl font-semibold tracking-[-0.035em] text-foreground tabular-nums sm:text-4xl">
-                {formatUsd(summary.peakDay.spendUsd)} on {summary.peakDay.fullDateLabel}.
-              </h2>
-            </In>
-          ) : null}
-        </div>
-        <In i={2} className="text-sm text-muted-foreground">
-          Tap or hover to inspect a day
+    <div className="tm-duo">
+      <div>
+        <In i={0}>
+          <h2 className="tm-story-line">
+            {tied ? (
+              <>
+                <strong>{peakSpendMonths.length} months</strong> tied for your highest spend.
+              </>
+            ) : (
+              <>
+                Your spending peaked in <strong>{MONTHS_LONG[peak]}.</strong>
+              </>
+            )}
+          </h2>
+        </In>
+        <In i={1} className="tm-story-detail">
+          {tied ? "Each accounted for" : "It accounted for"}{" "}
+          <strong>{share === 100 ? "over 99" : share}%</strong> of your annual spend.
         </In>
       </div>
+      <dl
+        className={`grid gap-1.5 ${months.length === 2 || months.length === 4 ? "grid-cols-2" : "grid-cols-3"}`}
+      >
+        {months.map((value, i) => {
+          const isPeak = value === amount;
+          return (
+            <In
+              key={i}
+              i={i + 2}
+              className={`relative isolate px-2.5 py-3 sm:px-4 sm:py-4 ${isPeak ? "bg-recap-accent text-background" : "bg-foreground/[0.04]"}`}
+            >
+              {!isPeak && (
+                <span
+                  aria-hidden
+                  className="absolute inset-0 -z-10 bg-accent"
+                  style={{ opacity: (value / amount) * 0.33 }}
+                />
+              )}
+              <dt className="text-xs font-medium sm:text-sm">{MONTHS_SHORT[start + i]}</dt>
+              <dd className="mt-1 text-base font-semibold tracking-tight tabular-nums sm:text-xl">
+                {value > 0 ? formatUsd(value) : "—"}
+              </dd>
+            </In>
+          );
+        })}
+      </dl>
+    </div>
+  );
+}
 
-      <In i={2} className="border-y border-border py-4 sm:py-5" data-interactive="">
-        <RecapDailyChart series={summary.dailySeries} />
+function ModelTimelineCard({ summary }: { summary: RecapSummary }) {
+  const runs = summary.modelRuns;
+  const changes = summary.topModelChanges;
+  const longest = runs.reduce((best, run) =>
+    run.to - run.from > best.to - best.from ? run : best,
+  );
+  const length = longest.to - longest.from + 1;
+  return (
+    <div className="tm-duo">
+      <div>
+        <In i={0}>
+          <h2 className="tm-story-line">
+            Your top model changed{" "}
+            <strong>{changes === 1 ? "once" : `${changes}\u00a0times`}</strong> this year.
+          </h2>
+        </In>
+        <In i={1} className="tm-story-detail">
+          {length > 1 ? (
+            <>
+              <strong className="wrap-anywhere">{longest.model}</strong> led by token count for{" "}
+              {length} months straight.
+            </>
+          ) : (
+            "No model led by token count two months in a row."
+          )}
+        </In>
+      </div>
+      <div role="list" className="divide-y divide-border border-y border-border">
+        {runs.map(({ model, from, to }, i) => (
+          <In
+            key={from}
+            role="listitem"
+            i={i + 2}
+            className="tm-leader grid grid-cols-[4.4rem_minmax(0,1fr)_30%] items-center gap-2 py-2 text-sm sm:grid-cols-[5rem_minmax(0,1fr)_32%] sm:gap-3"
+          >
+            <span className="text-xs text-muted-foreground sm:text-sm">
+              {MONTHS_SHORT[from]}
+              {to !== from ? `–${MONTHS_SHORT[to]}` : ""}
+            </span>
+            <span className="truncate font-medium tracking-tight sm:text-base" title={model}>
+              {model}
+            </span>
+            <span aria-hidden className="grid grid-cols-12 gap-0.5">
+              {MONTHS_SHORT.map((month, j) => (
+                <span
+                  key={month}
+                  className={`h-3 ${j >= from && j <= to ? "bg-accent" : "bg-foreground/10"}`}
+                />
+              ))}
+            </span>
+          </In>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DailyPulseCard({ summary }: { summary: RecapSummary }) {
+  const days = summary.topSpendDays;
+  const peak = days[0];
+  if (!peak) return null;
+  const ratio = (peak.totalUsd * summary.activeDays) / summary.totalSpendUsd;
+  return (
+    <div className="tm-duo">
+      <In i={0}>
+        <h2 className="tm-story-line">
+          {ratio >= 1.05 ? (
+            <>
+              On your most expensive day, you spent <strong>{Number(ratio.toFixed(1))}×</strong>{" "}
+              your daily average.
+            </>
+          ) : (
+            <>
+              These were your <strong>most expensive days.</strong>
+            </>
+          )}
+        </h2>
       </In>
+      <RecapDailyChart days={days} />
     </div>
   );
 }
@@ -521,29 +566,41 @@ function ModelsCard({ summary }: { summary: RecapSummary }) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center">
-      <In i={0}>
-        <p className="text-sm font-semibold text-recap-accent">
-          Top models by spend in {summary.year}
-        </p>
-      </In>
-
-      <ol className="mt-5 divide-y divide-border border-y border-border">
+    <div className="tm-duo">
+      <div>
+        <In i={0}>
+          <h2 className="tm-story-line">
+            You used <strong>{summary.modelCount}&nbsp;models</strong> this year.
+          </h2>
+        </In>
+        <In i={1} className="tm-story-detail">
+          {summary.modelCount > models.length ? (
+            <>
+              Your top five accounted for{" "}
+              <strong>{Number(models.reduce((sum, m) => sum + m.sharePct, 0).toFixed(1))}%</strong>{" "}
+              of your spend.
+            </>
+          ) : (
+            "Here’s how your spend was split between them."
+          )}
+        </In>
+      </div>
+      <div role="list" className="divide-y divide-border border-y border-border">
         {models.map((m, idx) => {
           const isLead = idx === 0;
           const pct = (m.sharePct / Math.max(top.sharePct, 1)) * 100;
 
           return (
             <In
-              i={1 + idx}
+              i={2 + idx}
+              role="listitem"
               key={m.model}
-              data-focal={isLead ? "" : undefined}
               className={isLead ? "tm-model py-5 sm:py-6" : "tm-model py-3.5"}
             >
               <div className="tm-model-row flex items-baseline justify-between gap-4">
                 <div className="tm-model-name flex min-w-0 items-center gap-3">
                   <span
-                    className={`w-5 shrink-0 tabular-nums ${
+                    className={`w-3 shrink-0 tabular-nums ${
                       isLead
                         ? "text-base font-semibold text-recap-accent"
                         : "text-sm font-medium text-muted-foreground"
@@ -556,9 +613,9 @@ function ModelsCard({ summary }: { summary: RecapSummary }) {
                     style={{ backgroundColor: m.color }}
                   />
                   <span
-                    className={`truncate tracking-[-0.03em] text-foreground ${
+                    className={`wrap-anywhere tracking-[-0.03em] text-foreground ${
                       isLead
-                        ? "text-2xl font-bold sm:text-4xl"
+                        ? "text-base font-bold sm:text-2xl"
                         : "text-base font-semibold sm:text-lg"
                     }`}
                   >
@@ -566,7 +623,7 @@ function ModelsCard({ summary }: { summary: RecapSummary }) {
                   </span>
                 </div>
 
-                <div className="flex shrink-0 items-baseline gap-3 tabular-nums">
+                <div className="tm-model-cost flex shrink-0 items-baseline gap-3 tabular-nums">
                   <span
                     className={
                       isLead
@@ -605,47 +662,36 @@ function ModelsCard({ summary }: { summary: RecapSummary }) {
             </In>
           );
         })}
-      </ol>
+      </div>
     </div>
   );
 }
 
 function AgentsCard({ summary }: { summary: RecapSummary }) {
   const maxShare = Math.max(...summary.agents.map((agent) => agent.sharePct), 1);
-  const lead = summary.agents[0];
-  const heroText = formatInteger(summary.agents.length);
-
   return (
     <div className="tm-duo">
-      <div className="flex min-w-0 flex-col items-start">
+      <div>
         <In i={0}>
-          <p className="text-sm font-semibold text-recap-accent">Coding agents</p>
+          <h2 className="tm-story-line">
+            You split your tokens across{" "}
+            <strong>
+              <CountUp value={summary.agents.length} />
+              &nbsp;coding agents.
+            </strong>
+          </h2>
         </In>
-        <In i={1} className="tm-scrim mt-3 w-full" data-focal="">
-          <p
-            className="tm-hero tm-fit font-bold tracking-[-0.05em] text-foreground"
-            data-one={heroText.startsWith("1") ? "" : undefined}
-            style={{ "--em": numberEm(heroText) } as CSSProperties}
-          >
-            <CountUp delay={160} duration={900} value={summary.agents.length} />
-          </p>
-        </In>
-        <In i={2}>
-          <p className="mt-3 text-lg font-medium text-foreground/75 sm:text-xl">
-            {summary.agents.length === 1 ? "coding agent" : "coding agents"} in {summary.year}
-          </p>
-        </In>
-        {lead !== undefined && summary.totalSpendUsd > 0 ? (
-          <In i={3}>
-            <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground tabular-nums">
-              {lead.label} accounted for {lead.sharePct.toFixed(0)}% of your spend across{" "}
-              {lead.activeDays} active {lead.activeDays === 1 ? "day" : "days"}.
-            </p>
+        {summary.multiAgentDays > 0 && (
+          <In i={1} className="tm-story-detail">
+            On{" "}
+            <strong>
+              {summary.multiAgentDays} {summary.multiAgentDays === 1 ? "day" : "days"}
+            </strong>
+            , you used more than one.
           </In>
-        ) : null}
+        )}
       </div>
-
-      <ol className="divide-y divide-border border-y border-border">
+      <div role="list" className="divide-y divide-border border-y border-border">
         {summary.agents.slice(0, 6).map((agent, idx) => {
           const isLead = idx === 0;
           const pct = (agent.sharePct / maxShare) * 100;
@@ -653,7 +699,12 @@ function AgentsCard({ summary }: { summary: RecapSummary }) {
             ? AGENT_ICONS[agent.source as keyof typeof AGENT_ICONS]
             : undefined;
           return (
-            <In i={3 + idx} key={agent.source} className="tm-agent flex flex-col gap-2.5 py-4">
+            <In
+              i={3 + idx}
+              role="listitem"
+              key={agent.source}
+              className="tm-agent flex flex-col gap-2.5 py-4"
+            >
               <div className="flex items-center justify-between gap-3">
                 <span className="flex min-w-0 items-center gap-3">
                   {Icon === undefined ? null : (
@@ -667,9 +718,14 @@ function AgentsCard({ summary }: { summary: RecapSummary }) {
                 </span>
                 <span className="flex shrink-0 items-baseline gap-3 text-sm tabular-nums">
                   <span className="text-muted-foreground">
-                    {agent.activeDays} {agent.activeDays === 1 ? "day" : "days"}
+                    {agent.sharePct > 0 && agent.sharePct < 0.1
+                      ? "<0.1"
+                      : Number(agent.sharePct.toFixed(1))}
+                    %
                   </span>
-                  <span className="font-semibold text-foreground">{formatUsd(agent.spendUsd)}</span>
+                  <span className="font-semibold text-foreground">
+                    {formatTokens(agent.totalTokens)}
+                  </span>
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden bg-foreground/[0.08]">
@@ -686,224 +742,40 @@ function AgentsCard({ summary }: { summary: RecapSummary }) {
             </In>
           );
         })}
-      </ol>
+      </div>
     </div>
   );
 }
 
 function CadenceCard({ summary }: { summary: RecapSummary }) {
-  const maxW = Math.max(...summary.weekdaySpend);
-  const peakW = summary.peakWeekday.index;
-  const suffix = summary.longestStreakDays === 1 ? " day" : " days";
-  const heroText = `${summary.longestStreakDays}${suffix}`;
+  const { streak } = summary;
+  if (!streak) return null;
 
+  const share = (100 * streak.tokens) / summary.totalTokens;
+  const fullRun = streak.days === summary.activeDays;
   return (
     <div className="tm-duo">
-      <div className="flex min-w-0 flex-col items-start">
+      <div>
         <In i={0}>
-          <p className="text-sm font-semibold text-recap-accent">Consistency</p>
-        </In>
-        <In i={1} className="tm-scrim mt-3 w-full" data-focal="">
-          <p
-            className="tm-hero tm-fit font-bold tracking-[-0.05em] text-foreground"
-            data-one={heroText.startsWith("1") ? "" : undefined}
-            style={{ "--em": numberEm(heroText) } as CSSProperties}
-          >
-            <CountUp delay={160} duration={850} suffix={suffix} value={summary.longestStreakDays} />
-          </p>
-        </In>
-        <In i={2}>
-          <p className="mt-3 text-lg font-medium text-foreground/75 sm:text-xl">
-            longest unbroken streak
-          </p>
-        </In>
-        <In i={3}>
-          <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground tabular-nums">
-            Active on {summary.activeDays} of {summary.daysInYear} days.{" "}
-            {maxW > 0
-              ? `${summary.peakWeekday.name}s accounted for ${summary.peakWeekday.sharePct.toFixed(1)}% of spend.`
-              : null}
-          </p>
-        </In>
-      </div>
-
-      <In i={3} className="border-t border-border pt-5">
-        <div className="mb-4 flex items-baseline justify-between text-sm">
-          <span className="font-semibold text-foreground/75">Spend by weekday</span>
-          <span className="text-muted-foreground">
-            {maxW > 0 ? `${summary.peakWeekday.name} peak` : "No recorded spend"}
-          </span>
-        </div>
-        <div className="grid h-44 grid-cols-7 items-end gap-2.5 border-b border-border pb-3 sm:h-52">
-          {summary.weekdaySpend.map((val, idx) => {
-            const isPeak = maxW > 0 && idx === peakW;
-            return (
-              <div
-                key={WEEKDAYS_SHORT[idx]}
-                className="flex h-full flex-col items-center justify-end gap-2"
-              >
-                <div className="flex h-full w-full items-end">
-                  <span
-                    className={`tm-grow-y block w-full ${isPeak ? "bg-accent" : "bg-foreground/25"}`}
-                    style={
-                      {
-                        "--i": idx,
-                        height: `${val > 0 ? (val / maxW) * 100 : 0}%`,
-                      } as CSSProperties
-                    }
-                  />
-                </div>
-                <span
-                  className={`text-[11px] font-medium ${isPeak ? "text-foreground" : "text-muted-foreground"}`}
-                >
-                  {WEEKDAYS_SHORT[idx]}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </In>
-    </div>
-  );
-}
-
-const CARD_FORMATS: readonly { id: CardFormat; label: string }[] = [
-  { id: "story", label: "Story" },
-  { id: "square", label: "Square" },
-  { id: "og", label: "Link preview" },
-];
-
-const CARD_FINISHES: readonly { dot: string; id: CardFinish; label: string }[] = [
-  { dot: "#101116", id: "dark", label: "Dark" },
-  { dot: "#fcfcfa", id: "light", label: "Light" },
-];
-
-function YourCard({ onReplay, summary }: { onReplay: () => void; summary: RecapSummary }) {
-  const [finish, setFinish] = useRecapFinish();
-  const [format, setFormat] = useState<CardFormat>("og");
-  const image = useRecapImage({ summary, finish, format });
-  const { copiedKey, copy } = useCopyToClipboard();
-  const [copyFailed, setCopyFailed] = useState(false);
-  const copied = copiedKey !== null && !copyFailed;
-
-  const shareUrl = siteUrl(`/${encodeURIComponent(summary.login)}`);
-
-  const handleCopy = async () => {
-    setCopyFailed(!(await copy(shareUrl, "profile")));
-  };
-
-  return (
-    <div className="tm-duo tm-share">
-      <div
-        className="tm-share-controls flex min-w-0 flex-col items-start gap-5"
-        data-interactive=""
-      >
-        <In i={0}>
-          <h2 className="wrap-anywhere text-3xl font-semibold tracking-[-0.04em] text-foreground sm:text-4xl">
-            That&apos;s your {summary.year}. Share it.
+          <h2 className="tm-story-line">
+            Your longest streak lasted{" "}
+            <strong>
+              <CountUp value={streak.days} suffix=" days" duration={850} />.
+            </strong>
           </h2>
         </In>
-
-        <In i={1} className="flex flex-wrap items-center gap-2.5">
-          <div
-            className="inline-flex max-w-full border border-foreground/15 bg-foreground/[0.04] p-0.5 text-xs"
-            role="group"
-            aria-label="Card size"
-          >
-            {CARD_FORMATS.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                aria-pressed={format === entry.id}
-                onClick={() => setFormat(entry.id)}
-                className={`tm-btn-press px-3 py-1.5 font-medium ${
-                  format === entry.id
-                    ? "bg-foreground text-background"
-                    : "text-foreground/75 hover:text-foreground"
-                }`}
-              >
-                {entry.label}
-              </button>
-            ))}
-          </div>
-
-          <div
-            className="inline-flex max-w-full border border-foreground/15 bg-foreground/[0.04] p-0.5 text-xs"
-            role="group"
-            aria-label="Card appearance"
-          >
-            {CARD_FINISHES.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                aria-pressed={finish === entry.id}
-                onClick={() => setFinish(entry.id)}
-                className={`tm-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 font-medium ${
-                  finish === entry.id
-                    ? "bg-foreground text-background"
-                    : "text-foreground/75 hover:text-foreground"
-                }`}
-              >
-                <span
-                  className="size-2.5 border border-current/30"
-                  style={{ backgroundColor: entry.dot }}
-                />
-                <span>{entry.label}</span>
-              </button>
-            ))}
-          </div>
-        </In>
-
-        <In i={2} className="tm-share-actions flex flex-wrap items-center gap-2.5">
-          <a
-            href={image ?? undefined}
-            aria-disabled={!image}
-            download={`tokenmaxxing-recap-${summary.year}-${summary.login}-${finish}-${format}.png`}
-            className="tm-btn-press inline-flex h-10 items-center gap-2 bg-foreground px-5 text-sm font-semibold text-background hover:bg-foreground/90 aria-disabled:opacity-55"
-          >
-            <DownloadSimple className="size-4" weight="bold" aria-hidden="true" />
-            <span>Save image</span>
-          </a>
-
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
-            className="tm-btn-press inline-flex h-10 items-center gap-2 border border-foreground/15 bg-foreground/[0.05] px-4 text-sm font-medium text-foreground hover:bg-foreground/10"
-          >
-            <LinkIcon className="size-4" weight="bold" aria-hidden="true" />
-            <span className="tm-swap">
-              <span data-off={copied ? "true" : undefined}>Copy link</span>
-              <span data-off={!copied ? "true" : undefined}>Link copied</span>
-            </span>
-          </button>
-        </In>
-
-        {copyFailed ? (
-          <p role="status" className="text-xs select-text wrap-anywhere">
-            Copy this profile link manually
-            <br />
-            {shareUrl}
-          </p>
-        ) : null}
-        <In i={3} className="flex flex-wrap items-center gap-4">
-          <button
-            type="button"
-            onClick={onReplay}
-            className="tm-btn-press inline-flex items-center gap-1.5 text-sm font-medium text-foreground/70 hover:text-foreground"
-          >
-            <ArrowCounterClockwise className="size-3.5" weight="bold" aria-hidden="true" />
-            <span>Replay</span>
-          </button>
+        <In i={1} className="tm-story-detail">
+          From {formatMonthDay(streak.start)} to {formatMonthDay(streak.end)}, you used{" "}
+          <strong>
+            {fullRun
+              ? "all"
+              : `${share < 1 ? "less than 1" : share > 99 ? "over 99" : Math.round(share)}%`}
+          </strong>{" "}
+          of your year’s tokens.
         </In>
       </div>
-
-      <In
-        i={1}
-        className="tm-share-image flex min-w-0 items-center justify-center"
-        data-focal=""
-        data-interactive=""
-      >
-        <RecapCard url={image} login={summary.login} format={format} year={summary.year} />
+      <In i={3}>
+        <StreakCalendar summary={summary} />
       </In>
     </div>
   );
@@ -934,15 +806,14 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
       return [ALL_CARDS[0]!];
     }
     return ALL_CARDS.filter((spec) => {
-      if (spec.id === "dailyPulse" || spec.id === "peakMonth") {
-        return summary.totalSpendUsd > 0;
-      }
-      if (spec.id === "models") {
-        return summary.models.length > 0;
-      }
-      if (spec.id === "agents") {
-        return summary.agents.length > 0;
-      }
+      if (spec.id === "peakMonth") return summary.monthComparison !== null;
+      if (spec.id === "spendMonth") return summary.monthlySpend.filter(Boolean).length > 1;
+      if (spec.id === "spend") return summary.totalSpendUsd > 0;
+      if (spec.id === "dailyPulse") return summary.topSpendDays.length > 1;
+      if (spec.id === "models") return summary.models.filter((m) => m.spendUsd > 0).length > 1;
+      if (spec.id === "agents") return summary.agents.length > 1;
+      if (spec.id === "timeline") return summary.topModelChanges > 0;
+      if (spec.id === "cadence") return summary.longestStreakDays > 1;
       return true;
     });
   }, [summary]);
@@ -953,10 +824,11 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
   const [closing, setClosing] = useState(false);
   const [replayKey, setReplayKey] = useState(0);
   const [leaving, setLeaving] = useState<{ id: CardId; key: string } | null>(null);
-  const [focal, setFocal] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.45 });
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   const overlayRef = useRef<HTMLDialogElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
+  const slideRef = useRef<HTMLElement>(null);
   const shownRef = useRef<{ id: CardId; key: string } | null>(null);
   const pressRef = useRef({ at: 0, timer: 0, x: 0, y: 0 });
 
@@ -964,7 +836,7 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
   const card = cards[safeIndex] ?? ALL_CARDS[0]!;
   const isLast = card.id === "yourCard";
   const playable = cards.length > 1;
-  const effectivelyPaused = paused || held || !playable || isLast || closing;
+  const effectivelyPaused = paused || held || saving || !playable || isLast || closing;
   const activeKey = `${login}-${card.id}-${safeIndex}-${replayKey}`;
 
   useLayoutEffect(() => {
@@ -1003,31 +875,24 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
       dialog.focus({ preventScroll: true });
     }
 
-    const stage = stageRef.current;
-    const activeEl = stage?.querySelector(`.tm-card[data-card="${card.id}"]:not([data-leaving])`);
-    if (stage === null || activeEl === null || activeEl === undefined) {
-      return undefined;
-    }
+    setSaveFailed(false);
+  }, [activeKey]);
 
-    const measure = () => {
-      const target = activeEl.querySelector("[data-focal]");
-      if (target === null) {
-        setFocal({ x: 0.5, y: 0.45 });
-        return;
-      }
-      const sBox = stage.getBoundingClientRect();
-      const tBox = target.getBoundingClientRect();
-      if (sBox.width > 0 && sBox.height > 0) {
-        setFocal({
-          x: (tBox.left + tBox.width / 2 - sBox.left) / sBox.width,
-          y: (tBox.top + tBox.height / 2 - sBox.top) / sBox.height,
-        });
-      }
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [activeKey, card.id]);
+  const save = async () => {
+    const slide = slideRef.current;
+    if (!slide || !summary || saving) return;
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      const { downloadSlide } = await import("./export-card");
+      const success = await downloadSlide(slide, summary);
+      if (!success && slideRef.current === slide) setSaveFailed(true);
+    } catch {
+      if (slideRef.current === slide) setSaveFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     const onVisibility = () => {
@@ -1141,16 +1006,20 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
         return <SpendCard summary={summary} />;
       case "peakMonth":
         return <PeakMonthCard summary={summary} />;
+      case "spendMonth":
+        return <SpendMonthCard summary={summary} />;
       case "dailyPulse":
         return <DailyPulseCard summary={summary} />;
       case "models":
         return <ModelsCard summary={summary} />;
+      case "timeline":
+        return <ModelTimelineCard summary={summary} />;
       case "agents":
         return <AgentsCard summary={summary} />;
       case "cadence":
         return <CadenceCard summary={summary} />;
       case "yourCard":
-        return <YourCard onReplay={replay} summary={summary} />;
+        return <RecapCard summary={summary} />;
     }
   };
 
@@ -1175,21 +1044,9 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
 
       <div className="tm-frame">
         <div
-          ref={stageRef}
           className="tm-stage"
-          style={
-            {
-              "--tm-beam-o": card.beamOpacity,
-              "--tm-card-ms": `${card.ms || 6500}ms`,
-              "--tm-focal-x": focal.x,
-              "--tm-focal-y": focal.y,
-            } as CSSProperties
-          }
+          style={{ "--tm-card-ms": `${card.ms || 6500}ms` } as CSSProperties}
         >
-          <div className="tm-beam-track" aria-hidden="true">
-            <div key={replayKey} className="tm-beam-core" />
-          </div>
-
           <div className="tm-chrome">
             <span className="sr-only" aria-live="polite">
               {card.label}, slide {safeIndex + 1} of {cards.length}
@@ -1228,20 +1085,49 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
             <div className="mt-2 flex h-10 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <img alt="" className="size-5" height={20} src={DEFAULT_FAVICON_URL} width={20} />
-                <span className="shrink-0 text-xs font-semibold text-foreground/90">
+                <span className="tm-site-name shrink-0 text-xs font-semibold text-foreground/90">
                   {SITE_NAME}
                 </span>
-                <span className="text-xs text-foreground/45">/</span>
+                <span className="tm-site-name text-xs text-foreground/45">/</span>
                 <span className="truncate font-mono text-xs text-foreground/75">@{login}</span>
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
-                {!isLast && playable ? (
+                {playable && (
+                  <button
+                    type="button"
+                    onClick={save}
+                    disabled={saving}
+                    aria-label={`Save ${card.label} as PNG`}
+                    aria-busy={saving}
+                    className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
+                  >
+                    {saving ? (
+                      <CircleNotch
+                        className="size-4 motion-safe:animate-spin"
+                        weight="bold"
+                        aria-hidden
+                      />
+                    ) : (
+                      <DownloadSimple className="size-[18px]" weight="bold" aria-hidden />
+                    )}
+                  </button>
+                )}
+                {isLast ? (
+                  <button
+                    type="button"
+                    onClick={replay}
+                    aria-label="Replay"
+                    className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
+                  >
+                    <ArrowCounterClockwise className="size-4" weight="bold" aria-hidden />
+                  </button>
+                ) : playable ? (
                   <button
                     type="button"
                     onClick={() => setPaused((prev) => !prev)}
                     aria-label={paused ? "Resume story" : "Pause story"}
-                    title={paused ? "Play (Space)" : "Pause (Space)"}
+                    aria-keyshortcuts="Space"
                     className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
                   >
                     {paused ? (
@@ -1256,7 +1142,7 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
                   type="button"
                   onClick={close}
                   aria-label="Close Recap"
-                  title="Close (Esc)"
+                  aria-keyshortcuts="Escape"
                   className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
                 >
                   <X className="size-4" weight="bold" aria-hidden="true" />
@@ -1265,9 +1151,18 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
             </div>
           </div>
 
+          {saveFailed && (
+            <p
+              role="alert"
+              className="absolute inset-x-0 bottom-3 z-10 bg-background p-2 text-center text-sm"
+            >
+              Couldn’t save this slide. Try again.
+            </p>
+          )}
           {entries.map((entry) => (
             <section
               key={entry.key}
+              ref={entry.active ? slideRef : undefined}
               className="tm-card"
               inert={!entry.active}
               onPointerDown={onTapDown}

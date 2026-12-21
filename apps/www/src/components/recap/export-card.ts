@@ -1,237 +1,127 @@
-import { avatarFetchUrl } from "../../lib/favicon-svg";
-import { formatInteger, formatTokens, formatUsd } from "../../lib/format";
+import regular from "@fontsource/geist-sans/files/geist-sans-latin-400-normal.woff2?inline";
+import medium from "@fontsource/geist-sans/files/geist-sans-latin-500-normal.woff2?inline";
+import semibold from "@fontsource/geist-sans/files/geist-sans-latin-600-normal.woff2?inline";
+import { avatarFetchUrl, responseImageDataUrl } from "../../lib/favicon-svg";
+import { getIdenticonGrid, type RecapSummary } from "../../lib/recap";
 import { SITE_NAME } from "../../lib/site";
-import { getIdenticonGrid, getSeriesLegendModels, type RecapSummary } from "../../lib/recap";
 
-type CardFinish = "dark" | "light";
-type CardFormat = "og" | "square" | "story";
+// Lay out the slide at 3:4 before rasterizing it to 1080 × 1440.
+const width = 432;
+const height = 576;
+const pixelRatio = 2.5;
 
-interface Palette {
-  accent: string;
-  bg: string;
-  border: string;
-  cardBg: string;
-  fg: string;
-  muted: string;
+// A standalone SVG has no access to the page's styles or external font files.
+function slideStyles() {
+  for (const sheet of Array.from(document.styleSheets)) {
+    if (sheet.href && new URL(sheet.href).origin !== location.origin) continue;
+    const rules = Array.from(sheet.cssRules);
+    if (!rules.some((rule) => rule instanceof CSSStyleRule && rule.selectorText === ".tm-stage"))
+      continue;
+    const css = rules
+      .filter((rule) => !(rule instanceof CSSFontFaceRule))
+      .map((rule) => rule.cssText)
+      .join("\n");
+    const fonts = [regular, medium, semibold]
+      .map(
+        (url, i) =>
+          `@font-face {font-family:"Geist Sans";font-weight:${400 + i * 100};src:url("${url}") format("woff2")}`,
+      )
+      .join("\n");
+    return `${css}\n${fonts}
+      * { animation:none!important; transition:none!important }
+      .tm-stage { width:100%; height:100%; border:none; box-shadow:none; font-family:"Geist Sans",sans-serif; color:var(--foreground) }
+      .tm-card { inset:0 0 56px; padding:24px; overflow:hidden }
+      footer { position:absolute; bottom:0; width:100%; height:56px; display:flex; align-items:center; gap:8px; padding-inline:24px; border-top:1px solid var(--border); font-size:13px; font-weight:600 }
+      footer img {width:24px;height:24px}
+      footer span {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+      footer small {margin-left:auto;font-size:12px;color:var(--muted-foreground);font-weight:500}`;
+  }
+  return null;
 }
 
-const FINISH_PALETTES: Record<CardFinish, Palette> = {
-  dark: {
-    accent: "#f06400",
-    bg: "#101116",
-    border: "#282a34",
-    cardBg: "#15161d",
-    fg: "#ecece8",
-    muted: "#8b8d98",
-  },
-  light: {
-    accent: "#e55d00",
-    bg: "#fcfcfa",
-    border: "#e2e1dc",
-    cardBg: "#f5f4f0",
-    fg: "#1a1b20",
-    muted: "#6b6d76",
-  },
-};
-
-function loadImage(src: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    const timer = window.setTimeout(() => resolve(null), 2500);
-    img.onload = () => {
-      window.clearTimeout(timer);
-      resolve(img);
-    };
-    img.onerror = () => {
-      window.clearTimeout(timer);
-      resolve(null);
-    };
-    img.src = src;
-  });
-}
-
-async function renderRecapCardPng(
-  summary: RecapSummary,
-  finish: CardFinish,
-  format: CardFormat,
-): Promise<Blob | null> {
-  const width = format === "og" ? 1200 : 1080;
-  const height = format === "og" ? 630 : format === "story" ? 1920 : 1080;
-  const dpr = 2;
-
+async function avatarData(summary: RecapSummary) {
+  const url = summary.avatarUrl && avatarFetchUrl(summary.avatarUrl);
+  if (url) {
+    const image = await fetch(url, { signal: AbortSignal.timeout(2500) })
+      .then(responseImageDataUrl)
+      .catch(() => null);
+    if (image) return image;
+  }
   const canvas = document.createElement("canvas");
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
+  canvas.width = canvas.height = 100;
   const ctx = canvas.getContext("2d");
-  if (ctx === null) {
-    return null;
-  }
-
-  ctx.scale(dpr, dpr);
-  const p = FINISH_PALETTES[finish];
-
-  ctx.fillStyle = p.bg;
-  ctx.fillRect(0, 0, width, height);
-
-  const identityH = format === "og" ? 100 : 120;
-  const footerH = format === "og" ? 56 : 68;
-  const padX = format === "og" ? 36 : 44;
-
-  ctx.strokeStyle = p.border;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(0.5, 0.5, width - 1, height - 1);
-
-  const line = (x1: number, y1: number, x2: number, y2: number) => {
-    ctx.beginPath();
-    ctx.moveTo(x1 + 0.5, y1 + 0.5);
-    ctx.lineTo(x2 + 0.5, y2 + 0.5);
-    ctx.stroke();
-  };
-
-  line(0, identityH, width, identityH);
-  line(0, height - footerH, width, height - footerH);
-
-  const avatarUrl = summary.avatarUrl && avatarFetchUrl(summary.avatarUrl);
-  const avatar = avatarUrl ? await loadImage(avatarUrl) : null;
-  const avSize = format === "og" ? 52 : 60;
-  const avX = padX;
-  const avY = (identityH - avSize) / 2;
-
-  if (avatar !== null) {
-    ctx.drawImage(avatar, avX, avY, avSize, avSize);
-    ctx.strokeStyle = p.border;
-    ctx.strokeRect(avX + 0.5, avY + 0.5, avSize - 1, avSize - 1);
-  } else {
-    ctx.fillStyle = p.cardBg;
-    ctx.fillRect(avX, avY, avSize, avSize);
-    ctx.strokeStyle = p.border;
-    ctx.strokeRect(avX + 0.5, avY + 0.5, avSize - 1, avSize - 1);
-    const grid = getIdenticonGrid(summary.login);
-    const innerPad = Math.round(avSize * 0.16);
-    const cellSize = (avSize - innerPad * 2) / 5;
-    ctx.fillStyle = p.accent;
-    for (let row = 0; row < 5; row += 1) {
-      for (let col = 0; col < 5; col += 1) {
-        if (grid[row]?.[col] === true) {
-          ctx.fillRect(
-            avX + innerPad + col * cellSize,
-            avY + innerPad + row * cellSize,
-            Math.ceil(cellSize),
-            Math.ceil(cellSize),
-          );
-        }
-      }
-    }
-  }
-
-  ctx.fillStyle = p.fg;
-  ctx.font = `600 ${format === "og" ? 30 : 34}px "Geist Sans", system-ui, sans-serif`;
-  ctx.textBaseline = "middle";
-  ctx.fillText(summary.login, avX + avSize + 20, identityH / 2, width - 2 * padX - avSize - 20);
-
-  const topModelName = summary.models[0]?.model ?? "—";
-  const metrics = [
-    { label: "TOTAL SPEND", value: formatUsd(summary.totalSpendUsd) },
-    { label: "TOTAL TOKENS", value: formatTokens(summary.totalTokens) },
-    {
-      label: "SPEND RANK",
-      value: summary.leaderboardRank === null ? "—" : `#${formatInteger(summary.leaderboardRank)}`,
-    },
-    { label: "TOP SPEND MODEL", value: topModelName },
-    {
-      label: "LONGEST STREAK",
-      value: `${summary.longestStreakDays} ${summary.longestStreakDays === 1 ? "day" : "days"}`,
-    },
-    { label: "ACTIVE DAYS", value: formatInteger(summary.activeDays) },
-  ];
-
-  const cols = format === "og" ? 3 : 2;
-  const rows = Math.ceil(metrics.length / cols);
-  const cellW = width / cols;
-  const cellH = format === "og" ? 120 : format === "story" ? 190 : 140;
-
-  for (let index = 0; index < metrics.length; index += 1) {
-    const metric = metrics[index]!;
-    const col = index % cols;
-    const row = Math.floor(index / cols);
-    const x = col * cellW;
-    const y = identityH + row * cellH;
-
-    if (col > 0) {
-      line(x, y, x, y + cellH);
-    }
-    if (row > 0) {
-      line(x, y, x + cellW, y);
-    }
-
-    ctx.fillStyle = p.muted;
-    ctx.font = '500 12px "Geist Sans", system-ui, sans-serif';
-    ctx.fillText(metric.label, x + padX, y + cellH / 2 - 22);
-
-    ctx.fillStyle = p.fg;
-    ctx.font = `600 ${format === "og" ? 28 : 34}px "Geist Sans", system-ui, sans-serif`;
-    ctx.fillText(metric.value, x + padX, y + cellH / 2 + 20, cellW - 2 * padX);
-  }
-
-  const afterGridY = identityH + rows * cellH;
-  line(0, afterGridY, width, afterGridY);
-
-  const chartBottom = height - footerH;
-  const chartH = chartBottom - afterGridY;
-
-  if (chartH > 96 && summary.dailySeries.length > 0) {
-    ctx.fillStyle = p.fg;
-    ctx.font = '500 14px "Geist Sans", system-ui, sans-serif';
-    ctx.fillText("Daily spend", padX, afterGridY + 28);
-
-    const legendModels = getSeriesLegendModels(summary.dailySeries).slice(0, 5);
-    const legendY = chartBottom - 22;
-    const legendWidth = (width - 2 * padX) / legendModels.length;
-    let legendX = padX;
-    for (const entry of legendModels) {
-      ctx.fillStyle = entry.color;
-      ctx.fillRect(legendX, legendY - 4, 8, 8);
-      ctx.fillStyle = p.muted;
-      ctx.font = '400 12px "Geist Sans", system-ui, sans-serif';
-      ctx.fillText(entry.model, legendX + 14, legendY, legendWidth - 28);
-      legendX += legendWidth;
-    }
-
-    const barAreaX = padX;
-    const barAreaW = width - padX * 2;
-    const barAreaTop = afterGridY + 48;
-    const barAreaH = Math.max(24, legendY - 22 - barAreaTop);
-    const maxUsd = Math.max(...summary.dailySeries.map((day) => day.totalUsd), 1);
-    const step = barAreaW / summary.dailySeries.length;
-    const barW = Math.min(40, step * 0.72);
-
-    for (let idx = 0; idx < summary.dailySeries.length; idx += 1) {
-      const day = summary.dailySeries[idx]!;
-      if (day.totalUsd <= 0) {
-        continue;
-      }
-      let yCursor = barAreaTop + barAreaH;
-      const x = barAreaX + idx * step + (step - barW) / 2;
-      for (const seg of day.segments) {
-        const segH = (seg.usd / maxUsd) * barAreaH;
-        ctx.fillStyle = seg.color;
-        ctx.fillRect(x, yCursor - segH, barW, segH);
-        yCursor -= segH;
-      }
-    }
-  }
-
-  ctx.fillStyle = p.muted;
-  ctx.font = '400 13px "Geist Mono", monospace';
-  ctx.fillText(`${SITE_NAME}/${summary.login}`, padX, height - footerH / 2);
-
-  ctx.textAlign = "right";
-  ctx.font = '500 14px "Geist Sans", system-ui, sans-serif';
-  ctx.fillText(`${summary.year} Recap`, width - padX, height - footerH / 2);
-
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!ctx) return null;
+  ctx.fillStyle = "#f06400";
+  getIdenticonGrid(summary.login).forEach((row, y) =>
+    row.forEach((filled, x) => {
+      if (filled) ctx.fillRect(x * 20, y * 20, 20, 20);
+    }),
+  );
+  return canvas.toDataURL();
 }
 
-export { renderRecapCardPng };
-export type { CardFinish, CardFormat };
+// Clone only the slide body. Use each counter's final value even on a mid-animation save.
+function snapshotSlide(slide: HTMLElement, login: string, avatar: string | null) {
+  const stage = document.createElement("div");
+  stage.className = "tm-stage";
+  const content = slide.cloneNode(true) as HTMLElement;
+  content.removeAttribute("data-leaving");
+  content.removeAttribute("inert");
+  for (const node of content.querySelectorAll<HTMLElement>("[data-count]")) {
+    node.textContent = node.dataset.count ?? "";
+  }
+  const footer = document.createElement("footer");
+  if (avatar) {
+    const icon = document.createElement("img");
+    icon.src = avatar;
+    footer.append(icon);
+  }
+  for (const image of content.querySelectorAll("img")) {
+    if (avatar) image.src = avatar;
+    else image.remove();
+  }
+  const name = document.createElement("span");
+  name.textContent = `@${login}`;
+  const site = document.createElement("small");
+  site.textContent = SITE_NAME;
+  footer.append(name, site);
+  stage.append(content, footer);
+  return stage;
+}
+
+async function renderSlide(slide: HTMLElement, summary: RecapSummary) {
+  const css = slideStyles();
+  if (!css) return null;
+  const scheme = getComputedStyle(document.documentElement).colorScheme;
+  const stage = snapshotSlide(slide, summary.login, await avatarData(summary));
+  const style = document.createElement("style");
+  style.textContent = css;
+  stage.prepend(style);
+  const body = new XMLSerializer().serializeToString(stage);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${body}</foreignObject></svg>`;
+  const image = new Image();
+  image.style.colorScheme = scheme;
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = width * pixelRatio;
+  canvas.height = height * pixelRatio;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+}
+
+async function downloadSlide(slide: HTMLElement, summary: RecapSummary) {
+  const blob = await renderSlide(slide, summary);
+  if (!blob) return false;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `tokenmaxxing-${summary.year}-${summary.login}-${slide.dataset.card}.png`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return true;
+}
+
+export { downloadSlide, snapshotSlide };
