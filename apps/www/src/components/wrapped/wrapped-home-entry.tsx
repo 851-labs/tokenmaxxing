@@ -1,8 +1,7 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useState } from "react";
 
-import { leaderboardQueryOptions, meQueryOptions } from "../../lib/queries";
+import { meQueryOptions } from "../../lib/queries";
 import { WrappedBanner } from "./wrapped-banner";
 
 const WrappedStory = lazy(async () => ({
@@ -12,22 +11,10 @@ const YEAR = 2026;
 
 const DISMISS_STORAGE_KEY = `tokenmaxxing-wrapped-${YEAR}-dismissed`;
 
-/**
- * Homepage top banner + full-screen Wrapped story entry point.
- * Plays the signed-in user's own Wrapped when authenticated; otherwise previews
- * the current #1 public leaderboard profile already cached on the home route.
- */
 function WrappedHomeEntry() {
-  const { metric, window: range } = useSearch({ from: "/(home)/" });
-  // Observe the same list the home route loads, without initiating another request.
-  const board = useInfiniteQuery({ ...leaderboardQueryOptions(metric, range), enabled: false });
-  const me = useQuery(meQueryOptions);
+  const viewer = useQuery(meQueryOptions).data?.user;
   const [dismissed, setDismissed] = useState(false);
-  const [story, setStory] = useState<{
-    login: string;
-    avatarUrl: string | null;
-    isPreview: boolean;
-  } | null>(null);
+  const [storyOpen, setStoryOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -39,8 +26,7 @@ function WrappedHomeEntry() {
     }
   }, []);
 
-  const viewer = me.data?.user;
-  const target = viewer ?? board.data?.pages[0]?.entries[0]?.user;
+  if (!viewer || dismissed) return null;
 
   const handleDismiss = () => {
     setDismissed(true);
@@ -53,16 +39,8 @@ function WrappedHomeEntry() {
 
   return (
     <>
-      {dismissed || !target || me.isPending ? null : (
-        <WrappedBanner
-          onDismiss={handleDismiss}
-          onPlay={() =>
-            setStory({ login: target.login, avatarUrl: target.avatarUrl, isPreview: !viewer })
-          }
-          year={YEAR}
-        />
-      )}
-      {story ? (
+      <WrappedBanner onDismiss={handleDismiss} onPlay={() => setStoryOpen(true)} year={YEAR} />
+      {storyOpen ? (
         <Suspense
           fallback={
             <span role="status" className="sr-only">
@@ -70,7 +48,12 @@ function WrappedHomeEntry() {
             </span>
           }
         >
-          <WrappedStory year={YEAR} {...story} onClose={() => setStory(null)} />
+          <WrappedStory
+            year={YEAR}
+            login={viewer.login}
+            avatarUrl={viewer.avatarUrl}
+            onClose={() => setStoryOpen(false)}
+          />
         </Suspense>
       ) : null}
     </>

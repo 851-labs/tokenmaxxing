@@ -9,7 +9,6 @@ import {
   X,
 } from "@phosphor-icons/react/ssr";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import type { CSSProperties, HTMLAttributes, PointerEvent, KeyboardEvent } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -778,17 +777,7 @@ const CARD_FINISHES: readonly { dot: string; id: CardFinish; label: string }[] =
   { dot: "#fcfcfa", id: "light", label: "Light" },
 ];
 
-function YourCard({
-  isPreview,
-  onClose,
-  onReplay,
-  summary,
-}: {
-  isPreview: boolean;
-  onClose: () => void;
-  onReplay: () => void;
-  summary: WrappedSummary;
-}) {
+function YourCard({ onReplay, summary }: { onReplay: () => void; summary: WrappedSummary }) {
   const [finish, setFinish] = useState<CardFinish>("dark");
   const [format, setFormat] = useState<CardFormat>("og");
   const image = useWrappedImage({ summary, finish, format });
@@ -810,7 +799,7 @@ function YourCard({
       >
         <In i={0}>
           <h2 className="wrap-anywhere text-3xl font-semibold tracking-[-0.04em] text-white sm:text-4xl">
-            That&apos;s {isPreview ? `@${summary.login}'s` : "your"} {summary.year}. Share it.
+            That&apos;s your {summary.year}. Share it.
           </h2>
         </In>
 
@@ -900,15 +889,6 @@ function YourCard({
             <ArrowCounterClockwise className="size-3.5" weight="bold" aria-hidden="true" />
             <span>Replay</span>
           </button>
-          {isPreview ? (
-            <Link
-              to="/login"
-              onClick={onClose}
-              className="text-sm font-medium text-[#f06400] hover:underline"
-            >
-              Sign in to see yours
-            </Link>
-          ) : null}
         </In>
       </div>
 
@@ -926,13 +906,12 @@ function YourCard({
 
 interface WrappedStoryProps {
   avatarUrl: string | null;
-  isPreview?: boolean;
   login: string;
   onClose: () => void;
   year: number;
 }
 
-function WrappedStory({ avatarUrl, isPreview = false, login, onClose, year }: WrappedStoryProps) {
+function WrappedStory({ avatarUrl, login, onClose, year }: WrappedStoryProps) {
   const profileQuery = useQuery(profileQueryOptions(login));
   const dailyQuery = useQuery(profileDailyQueryOptions(login, year));
 
@@ -1168,9 +1147,7 @@ function WrappedStory({ avatarUrl, isPreview = false, login, onClose, year }: Wr
       case "cadence":
         return <CadenceCard summary={summary} />;
       case "yourCard":
-        return (
-          <YourCard isPreview={isPreview} onClose={close} onReplay={replay} summary={summary} />
-        );
+        return <YourCard onReplay={replay} summary={summary} />;
     }
   };
 
