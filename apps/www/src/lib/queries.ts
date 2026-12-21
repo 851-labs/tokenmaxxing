@@ -104,13 +104,15 @@ function cliLoginRequestQueryOptions(code: string) {
   });
 }
 
-function profileDailyQueryOptions(login: string) {
+function profileDailyQueryOptions(login: string, year?: number) {
+  const key = queryKeys.profileDaily(login);
+  const range = year === undefined ? {} : { since: `${year}-01-01`, until: `${year}-12-31` };
   return queryOptions({
-    queryKey: queryKeys.profileDaily(login),
+    queryKey: year === undefined ? key : ([...key, year] as const),
     queryFn: () =>
       // Grouped by agent and model: the page filters by agent in the browser.
       runApi((client) =>
-        client.profiles.daily({ params: { login }, query: { groupBy: "sourceModel" } }),
+        client.profiles.daily({ params: { login }, query: { groupBy: "sourceModel", ...range } }),
       ),
     staleTime: 30_000,
   });
