@@ -109,19 +109,37 @@ async function renderSlide(slide: HTMLElement, summary: RecapSummary) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) return null;
+  const name = `tokenmaxxing-${summary.year}-${summary.login}-${slide.dataset.card}.png`;
+  return new File([blob], name, { type: "image/png" });
 }
 
-async function downloadSlide(slide: HTMLElement, summary: RecapSummary) {
-  const blob = await renderSlide(slide, summary);
-  if (!blob) return false;
-  const url = URL.createObjectURL(blob);
+async function saveSlide(file: File) {
+  // iPadOS can identify as desktop Safari even though downloads still go to Files.
+  const ios =
+    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (ios) {
+    // Share only the PNG so the iOS share sheet offers Save Image.
+    const data = { files: [file] };
+    try {
+      if (navigator.share && navigator.canShare?.(data)) {
+        await navigator.share(data);
+        return;
+      }
+    } catch (error) {
+      // Respect cancellation. If sharing failed, fall back to the usual download.
+      if (error instanceof DOMException && error.name === "AbortError") return;
+    }
+  }
+
+  const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `tokenmaxxing-${summary.year}-${summary.login}-${slide.dataset.card}.png`;
+  link.download = file.name;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-  return true;
 }
 
-export { downloadSlide, snapshotSlide };
+export { renderSlide, saveSlide, snapshotSlide };

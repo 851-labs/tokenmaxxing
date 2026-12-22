@@ -884,9 +884,11 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
     setSaving(true);
     setSaveFailed(false);
     try {
-      const { downloadSlide } = await import("./export-card");
-      const success = await downloadSlide(slide, summary);
-      if (!success && slideRef.current === slide) setSaveFailed(true);
+      const { renderSlide, saveSlide } = await import("./export-card");
+      const file = await renderSlide(slide, summary);
+      if (slideRef.current !== slide) return;
+      if (file) await saveSlide(file);
+      else setSaveFailed(true);
     } catch {
       if (slideRef.current === slide) setSaveFailed(true);
     } finally {
