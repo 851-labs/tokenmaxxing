@@ -186,6 +186,7 @@ body {
 
 .tm-frame {
   position: relative;
+  animation: tm-stage-in 420ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
 .tm-stage {
@@ -201,7 +202,31 @@ body {
   box-shadow: 0 32px 96px -24px light-dark(rgb(50 28 12 / 14%), rgb(0 0 0 / 90%));
   user-select: none;
   -webkit-user-select: none;
-  animation: tm-stage-in 420ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.tm-loading-grid {
+  --cell: clamp(6px, 2cqw, 10px);
+  display: grid;
+  grid-template-columns: repeat(19, var(--cell));
+  grid-auto-rows: var(--cell);
+  gap: 3px;
+}
+
+.tm-loading-grid span {
+  background: var(--accent);
+  opacity: var(--base);
+  animation: tm-loading-scan 2.4s ease-in-out infinite;
+}
+
+@keyframes tm-loading-scan {
+  0%,
+  45%,
+  100% {
+    opacity: var(--base);
+  }
+  15% {
+    opacity: var(--peak);
+  }
 }
 
 @keyframes tm-stage-in {
@@ -583,7 +608,8 @@ body {
   .tm-grow-x,
   .tm-grow-y,
   .tm-chart-sweep,
-  .tm-stage,
+  .tm-frame,
+  .tm-loading-grid span,
   .tm-overlay,
   .tm-overlay[data-closing="true"],
   .tm-overlay[data-closing="true"] .tm-stage,

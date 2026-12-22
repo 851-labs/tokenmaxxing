@@ -1,12 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { meQueryOptions } from "../../lib/queries";
 import { RecapBanner } from "./recap-banner";
+import { RecapDialog } from "./recap-dialog";
 
-const RecapStory = lazy(async () => ({
-  default: (await import("./recap-story")).RecapStory,
-}));
 const YEAR = 2026;
 
 const DISMISS_STORAGE_KEY = `tokenmaxxing-recap-${YEAR}-dismissed`;
@@ -41,20 +39,12 @@ function RecapEntry() {
     <>
       <RecapBanner onDismiss={handleDismiss} onPlay={() => setStoryOpen(true)} year={YEAR} />
       {storyOpen ? (
-        <Suspense
-          fallback={
-            <span role="status" className="sr-only">
-              Loading Recap…
-            </span>
-          }
-        >
-          <RecapStory
-            year={YEAR}
-            login={viewer.login}
-            avatarUrl={viewer.avatarUrl}
-            onClose={() => setStoryOpen(false)}
-          />
-        </Suspense>
+        <RecapDialog
+          year={YEAR}
+          login={viewer.login}
+          avatarUrl={viewer.avatarUrl}
+          onClose={() => setStoryOpen(false)}
+        />
       ) : null}
     </>
   );
