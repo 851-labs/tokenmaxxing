@@ -35,6 +35,7 @@ import { sessionTokenFrom } from "../auth/cookies";
 import { AuthService } from "../auth/service";
 import { CliLoginService } from "../clilogin/service";
 import { AppConfig, type Deployment, deploymentForHost, deployments } from "../config";
+import { BoardService } from "../leaderboard/private";
 import { LeaderboardService } from "../leaderboard/service";
 import type { OAuthProviders } from "../oauth/registry";
 import { ProfilesService } from "../profiles/service";
@@ -153,6 +154,45 @@ const meHandlers = HttpApiBuilder.group(TokenmaxxingApi, "me", (handlers) =>
       Effect.gen(function* () {
         const user = yield* CurrentUser;
         return { user };
+      }),
+    )
+    .handle("boards", () =>
+      Effect.gen(function* () {
+        yield* cacheControl(PRIVATE_CACHE_CONTROL);
+        return yield* (yield* BoardService).list((yield* CurrentUser).id);
+      }),
+    )
+    .handle("standings", ({ params, query }) =>
+      Effect.gen(function* () {
+        yield* cacheControl(PRIVATE_CACHE_CONTROL);
+        return yield* (yield* BoardService).standings(
+          (yield* CurrentUser).id,
+          params.id,
+          query.window,
+          query.metric ?? "tokens",
+        );
+      }),
+    )
+    .handle("createBoard", ({ payload }) =>
+      Effect.gen(function* () {
+        return yield* (yield* BoardService).create((yield* CurrentUser).id, payload.name);
+      }),
+    )
+    .handle("previewBoardInvite", ({ payload }) =>
+      Effect.gen(function* () {
+        yield* cacheControl(PRIVATE_CACHE_CONTROL);
+        return yield* (yield* BoardService).preview((yield* CurrentUser).id, payload.code);
+      }),
+    )
+    .handle("joinBoard", ({ payload }) =>
+      Effect.gen(function* () {
+        return yield* (yield* BoardService).join((yield* CurrentUser).id, payload.code);
+      }),
+    )
+    .handle("manageBoard", ({ params, payload }) =>
+      Effect.gen(function* () {
+        yield* (yield* BoardService).manage((yield* CurrentUser).id, params.id, payload);
+        return { ok: true };
       }),
     )
     .handle("listAccounts", () =>
@@ -758,6 +798,7 @@ type ApiServices =
   | AppConfig
   | AuthService
   | CliLoginService
+  | BoardService
   | LeaderboardService
   | OAuthProviders
   | ProfilesService

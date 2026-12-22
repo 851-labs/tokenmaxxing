@@ -1,5 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible";
-import { createFileRoute, stripSearchParams, useNavigate } from "@tanstack/react-router";
+import { LockSimple } from "@phosphor-icons/react/ssr";
+import { Link, createFileRoute, stripSearchParams, useNavigate } from "@tanstack/react-router";
 import {
   DEFAULT_LEADERBOARD_METRIC,
   DEFAULT_LEADERBOARD_WINDOW,
@@ -93,10 +94,16 @@ function LeaderboardPage() {
       >
         <header className="px-4 pt-8 pb-4">
           <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
+            <div className="flex items-center gap-4">
               <h2 className="text-lg font-semibold tracking-tight" id="homepage-leaderboard-title">
                 Leaderboard
               </h2>
+              <Link
+                className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+                to="/leaderboard/private"
+              >
+                <LockSimple aria-hidden="true" className="size-4" /> Private boards
+              </Link>
             </div>
             <div className="flex flex-wrap gap-2">
               <SegmentedControl

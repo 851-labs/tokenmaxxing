@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { Gear, SignOut, Star, User } from "@phosphor-icons/react/ssr";
+import { Gear, LockSimple, SignOut, Star, User } from "@phosphor-icons/react/ssr";
 
 import { signOut } from "../lib/api";
 import { DEFAULT_FAVICON_URL } from "../lib/favicon";
@@ -114,6 +114,9 @@ function UserMenu() {
         <Menu.Content>
           <Menu.Item icon={<User />} render={<Link params={{ user: user.login }} to="/$user" />}>
             Profile
+          </Menu.Item>
+          <Menu.Item icon={<LockSimple />} render={<Link to="/leaderboard/private" />}>
+            Private leaderboards
           </Menu.Item>
           <Menu.Item icon={<Gear />} render={<Link to="/settings" />}>
             Settings

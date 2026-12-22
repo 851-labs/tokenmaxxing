@@ -587,6 +587,37 @@ const LeaderboardEntry = UserUsageMetric.mapFields(Struct.assign({ rank: Schema.
 
 type LeaderboardEntry = typeof LeaderboardEntry.Type;
 
+const PrivateBoard = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  owner: Schema.String,
+});
+type PrivateBoard = typeof PrivateBoard.Type;
+
+const BoardInvite = PrivateBoard.mapFields(Struct.assign({ member: Schema.Boolean }));
+type BoardInvite = typeof BoardInvite.Type;
+
+const ProfileDailyRange = Schema.Struct({
+  firstDate: Schema.String,
+  lastDate: Schema.String,
+});
+
+type ProfileDailyRange = typeof ProfileDailyRange.Type;
+
+const BoardStandings = Schema.Struct({
+  range: ProfileDailyRange,
+  metric: LeaderboardMetric,
+  entries: Schema.Array(UserUsageMetric),
+  inviteCode: Schema.NullOr(Schema.String),
+});
+type BoardStandings = typeof BoardStandings.Type;
+
+const BoardAction = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["leave", "delete", "rotate"]) }),
+  Schema.Struct({ action: Schema.Literal("remove"), login: Schema.String }),
+]);
+type BoardAction = typeof BoardAction.Type;
+
 const LeaderboardResponse = Schema.Struct({
   entries: Schema.Array(LeaderboardEntry),
   metric: LeaderboardMetric,
@@ -651,7 +682,7 @@ const StatsDailyModelPoint = Schema.Struct({
 type StatsDailyModelPoint = typeof StatsDailyModelPoint.Type;
 
 /**
- * The time ranges /stats and profiles offer: trailing day counts ending on
+ * The time ranges /stats, private boards and profiles offer: trailing day counts ending on
  * the latest day, or `ytd` (from Jan 1). /stats aggregates every one of them
  * server-side, since distinct user counts can't be summed from daily rows.
  */
@@ -813,13 +844,6 @@ const ProfileDailyRow = StatsDailyModelPoint.mapFields((fields) => ({
 }));
 
 type ProfileDailyRow = typeof ProfileDailyRow.Type;
-
-const ProfileDailyRange = Schema.Struct({
-  firstDate: Schema.String,
-  lastDate: Schema.String,
-});
-
-type ProfileDailyRange = typeof ProfileDailyRange.Type;
 
 const ProfileDailyResponse = Schema.Struct({
   days: Schema.Array(ProfileDailyRow),
@@ -988,6 +1012,10 @@ const AdminUsersResponse = Schema.Struct({
 type AdminUsersResponse = typeof AdminUsersResponse.Type;
 
 export {
+  BoardAction,
+  BoardInvite,
+  BoardStandings,
+  PrivateBoard,
   AdminAccountDebugSummary,
   AdminDeviceDebugRow,
   AdminDeviceStatus,

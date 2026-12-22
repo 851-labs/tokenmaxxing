@@ -7,6 +7,7 @@ import { AuthService } from "../auth/service";
 import { CliLoginService } from "../clilogin/service";
 import { AppConfig } from "../config";
 import { makeApiHttpEffect } from "../http/layer";
+import { BoardService } from "../leaderboard/private";
 import { LeaderboardService } from "../leaderboard/service";
 import { OAuthProviders } from "../oauth/registry";
 import { ProfilesService } from "../profiles/service";
@@ -74,6 +75,7 @@ async function makeTestApp(services: TestAppServices = {}): Promise<TestApp> {
     Context.add(AppConfig, testConfig),
     Context.add(AuthService, auth),
     Context.add(CliLoginService, cliLogin),
+    Context.add(BoardService, stub<BoardService["Service"]>("BoardService")),
     Context.add(LeaderboardService, leaderboard),
     Context.add(OAuthProviders, stub<OAuthProviders["Service"]>("OAuthProviders")),
     Context.add(ProfilesService, profiles),

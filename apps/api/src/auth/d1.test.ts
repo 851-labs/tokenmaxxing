@@ -61,6 +61,10 @@ describe("D1 mergeUsers", () => {
       userId: "source",
     });
     seedAccount(sqlite, { providerAccountId: "target-github", userId: "target" });
+    sqlite.exec(`
+      insert into private_boards (id, name, owner_id, invite_code) values ('board', 'Builders', 'source', 'code');
+      insert into board_members (board_id, user_id) values ('board', 'source');
+    `);
     seedSession(sqlite, "source-session", "source");
     seedLoginAlias(sqlite, "source-old", "source");
     seedLoginRequest(sqlite, "source-login", "source");
@@ -92,6 +96,21 @@ describe("D1 mergeUsers", () => {
       AuthRepositoryLive.pipe(Layer.provide(database.drizzleLayer)),
     );
   }
+
+  it("preserves ownership when both accounts are in the same board", async () => {
+    database.sqlite.exec(
+      "insert into board_members (board_id, user_id) values ('board', 'target')",
+    );
+    const repository = await makeRepository();
+    await Effect.runPromise(
+      repository.mergeUsers({ sourceUserId: "source", targetUserId: "target" }),
+    );
+    expect(
+      database.sqlite
+        .prepare("select owner_id, user_id from private_boards join board_members on board_id = id")
+        .all(),
+    ).toEqual([{ owner_id: "target", user_id: "target" }]);
+  });
 
   it("moves every user-owned row to the target and deletes the source", async () => {
     const before = countRowsByUser(database.sqlite, "source");

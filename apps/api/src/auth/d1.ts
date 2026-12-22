@@ -1,4 +1,6 @@
 import {
+  boardMembers,
+  privateBoards,
   cliLoginRequests,
   cliTokens,
   devices,
@@ -12,7 +14,20 @@ import {
   type User,
   type UserAccount,
 } from "@tokenmaxxing/db";
-import { and, eq, exists, gt, isNull, like, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  exists,
+  gt,
+  isNull,
+  like,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { Effect, Layer, Option } from "effect";
 
@@ -356,6 +371,29 @@ const makeD1AuthRepository = Effect.fn("makeD1AuthRepository")(function* () {
 
         yield* database.use((db) =>
           db.batch([
+            db
+              .update(privateBoards)
+              .set({ ownerId: targetUserId })
+              .where(eq(privateBoards.ownerId, sourceUserId)),
+            // Keep just one membership when both accounts joined the same board.
+            db
+              .delete(boardMembers)
+              .where(
+                and(
+                  eq(boardMembers.userId, sourceUserId),
+                  inArray(
+                    boardMembers.boardId,
+                    db
+                      .select({ id: boardMembers.boardId })
+                      .from(boardMembers)
+                      .where(eq(boardMembers.userId, targetUserId)),
+                  ),
+                ),
+              ),
+            db
+              .update(boardMembers)
+              .set({ userId: targetUserId })
+              .where(eq(boardMembers.userId, sourceUserId)),
             db
               .update(userAccounts)
               .set({ userId: targetUserId })
