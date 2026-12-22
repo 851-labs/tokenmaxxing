@@ -2,7 +2,7 @@ import type { ProfileDailyResponse, ProfileIdentityResponse } from "@tokenmaxxin
 
 import { assignModelColors } from "../components/charts/model-colors";
 import { agentLabel } from "./agents";
-import { dayNumber, weekdayMondayFirst, weekdaySundayFirst } from "./dates";
+import { dayNumber, weekdaySundayFirst } from "./dates";
 
 const MONTHS_LONG = [
   "January",
@@ -29,15 +29,25 @@ const WEEKDAYS_SUNDAY_FIRST = [
   "Saturday",
 ] as const;
 
-const WEEKDAYS_MONDAY_FIRST = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-] as const;
+interface MonthComparison {
+  peak: number;
+  from: number;
+  to: number;
+  tokens: number;
+}
+
+interface ModelRun {
+  model: string;
+  from: number;
+  to: number;
+}
+
+interface Streak {
+  start: string;
+  end: string;
+  days: number;
+  tokens: number;
+}
 
 interface RecapModelRow {
   color: string;
@@ -48,24 +58,14 @@ interface RecapModelRow {
 }
 
 interface RecapAgentRow {
-  activeDays: number;
   label: string;
   sharePct: number;
   source: string;
-  spendUsd: number;
   totalTokens: number;
-}
-
-interface RecapDailySegment {
-  color: string;
-  model: string;
-  usd: number;
 }
 
 interface RecapDailyPoint {
   date: string;
-  month: string;
-  segments: RecapDailySegment[];
   totalTokens: number;
   totalUsd: number;
 }
@@ -74,11 +74,16 @@ interface RecapSummary {
   activeDays: number;
   agents: RecapAgentRow[];
   avatarUrl: string | null;
-  busiestMonth: {
-    index: number;
-    name: string;
-    spendUsd: number;
-  };
+  monthComparison: MonthComparison | null;
+  monthlyTokens: number[];
+  monthlySpend: number[];
+  peakSpendMonths: number[];
+  modelCount: number;
+  modelRuns: (ModelRun & { color: string })[];
+  topModelChanges: number;
+  multiAgentDays: number;
+  halfwayDate: string | null;
+  streak: Streak | null;
   dailySeries: RecapDailyPoint[];
   daysInYear: number;
   inputAndCacheTokens: number;
@@ -86,24 +91,10 @@ interface RecapSummary {
   login: string;
   longestStreakDays: number;
   models: RecapModelRow[];
-  monthlySpend: number[];
   outputTokens: number;
-  peakDay: {
-    date: string;
-    fullDateLabel: string;
-    spendUsd: number;
-    topModel: string | null;
-    totalTokens: number;
-  } | null;
-  peakWeekday: {
-    index: number;
-    name: string;
-    sharePct: number;
-    spendUsd: number;
-  };
+  topSpendDays: RecapDailyPoint[];
   totalSpendUsd: number;
   totalTokens: number;
-  weekdaySpend: number[];
   year: number;
 }
 
@@ -145,28 +136,53 @@ function formatFullDayLabel(date: string): string {
   return `${weekday}, ${month} ${day}`;
 }
 
-/** Longest consecutive run of active YYYY-MM-DD keys using integer day arithmetic. */
-function longestStreakFromDates(sortedDates: readonly string[]): number {
-  if (sortedDates.length === 0) {
-    return 0;
-  }
-  let best = 1;
-  let current = 1;
-  let prevDay = dayNumber(sortedDates[0]!);
-  for (let index = 1; index < sortedDates.length; index += 1) {
-    const nextDay = dayNumber(sortedDates[index]!);
-    if (nextDay === prevDay + 1) {
-      current += 1;
-      if (current > best) {
-        best = current;
-      }
-    } else if (nextDay > prevDay + 1) {
-      current = 1;
+/** Keep the earliest run on a tie, even if the later one used more tokens. */
+function longestStreak(series: readonly RecapDailyPoint[]): Streak | null {
+  let best: Streak | null = null;
+  let run: Streak | null = null;
+  for (const { date, totalTokens } of series) {
+    if (!run || dayNumber(date) !== dayNumber(run.end) + 1) {
+      run = { start: date, end: date, days: 0, tokens: 0 };
     }
-    prevDay = nextDay;
+    run.end = date;
+    run.days++;
+    run.tokens += totalTokens;
+    if (!best || run.days > best.days) best = run;
   }
-
   return best;
+}
+
+/** Compare the peak with the longest opening stretch it beat, or the runner-up. */
+function compareMonths(totals: readonly number[]): MonthComparison | null {
+  const active = totals.flatMap((value, i) => (value > 0 ? [i] : []));
+  const [peak, second] = [...active].sort((a, b) => totals[b]! - totals[a]!);
+  if (peak === undefined || second === undefined) return null;
+  const from = active[0]!;
+  let tokens = 0;
+  let to = from;
+  for (const index of active) {
+    const sum = tokens + totals[index]!;
+    if (index === peak || sum >= totals[peak]!) break;
+    tokens = sum;
+    to = index;
+  }
+  return to > from
+    ? { peak, from, to, tokens }
+    : { peak, from: second, to: second, tokens: totals[second]! };
+}
+
+/** A missing month interrupts a run. Break ties by model name. */
+function monthlyLeaders(months: readonly Map<string, number>[]) {
+  const runs: ModelRun[] = [];
+  months.forEach((counts, index) => {
+    const winner = [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0];
+    if (!winner) return;
+    const model = winner[0];
+    const previous = runs.at(-1);
+    if (previous?.model === model && previous.to === index - 1) previous.to = index;
+    else runs.push({ model, from: index, to: index });
+  });
+  return runs;
 }
 
 /** The signed-in viewer and their daily rows and rank for the Recap year. */
@@ -182,15 +198,13 @@ function buildRecapSummary(
   let totalTokens = 0;
   let outputTokens = 0;
 
-  const monthlySpend = Array.from({ length: 12 }, () => 0);
-  const weekdaySpend = Array.from({ length: 7 }, () => 0);
+  const monthlyTokens = Array<number>(12).fill(0);
+  const monthlySpend = Array<number>(12).fill(0);
+  const monthlyModels = Array.from({ length: 12 }, () => new Map<string, number>());
 
   const byModel = new Map<string, { spendUsd: number; totalTokens: number }>();
-  const byAgent = new Map<string, { dates: Set<string>; spendUsd: number; totalTokens: number }>();
-  const byDate = new Map<
-    string,
-    { byModelUsd: Map<string, number>; totalTokens: number; totalUsd: number }
-  >();
+  const byAgent = new Map<string, number>();
+  const byDate = new Map<string, { agents: Set<string>; totalTokens: number; totalUsd: number }>();
 
   for (const row of rows) {
     totalSpendUsd += row.spendUsd;
@@ -199,10 +213,11 @@ function buildRecapSummary(
 
     const monthIdx = Number(row.date.slice(5, 7)) - 1;
     if (monthIdx >= 0 && monthIdx < 12) {
-      monthlySpend[monthIdx] = (monthlySpend[monthIdx] ?? 0) + row.spendUsd;
+      monthlyTokens[monthIdx] = monthlyTokens[monthIdx]! + row.totalTokens;
+      monthlySpend[monthIdx] = monthlySpend[monthIdx]! + row.spendUsd;
+      const counts = monthlyModels[monthIdx]!;
+      counts.set(row.key, (counts.get(row.key) ?? 0) + row.totalTokens);
     }
-    const dow = weekdayMondayFirst(row.date);
-    weekdaySpend[dow] = (weekdaySpend[dow] ?? 0) + row.spendUsd;
 
     const modelEntry = byModel.get(row.key) ?? { spendUsd: 0, totalTokens: 0 };
     modelEntry.spendUsd += row.spendUsd;
@@ -210,24 +225,16 @@ function buildRecapSummary(
     byModel.set(row.key, modelEntry);
 
     const source = row.source ?? "unknown";
-    const agentEntry = byAgent.get(source) ?? {
-      dates: new Set<string>(),
-      spendUsd: 0,
-      totalTokens: 0,
-    };
-    agentEntry.spendUsd += row.spendUsd;
-    agentEntry.totalTokens += row.totalTokens;
-    agentEntry.dates.add(row.date);
-    byAgent.set(source, agentEntry);
+    byAgent.set(source, (byAgent.get(source) ?? 0) + row.totalTokens);
 
     const dayEntry = byDate.get(row.date) ?? {
-      byModelUsd: new Map<string, number>(),
+      agents: new Set<string>(),
       totalTokens: 0,
       totalUsd: 0,
     };
+    dayEntry.agents.add(source);
     dayEntry.totalUsd += row.spendUsd;
     dayEntry.totalTokens += row.totalTokens;
-    dayEntry.byModelUsd.set(row.key, (dayEntry.byModelUsd.get(row.key) ?? 0) + row.spendUsd);
     byDate.set(row.date, dayEntry);
   }
 
@@ -235,7 +242,13 @@ function buildRecapSummary(
     (a, b) => b[1].spendUsd - a[1].spendUsd || b[1].totalTokens - a[1].totalTokens,
   );
   const topModelNames = sortedModels.slice(0, 9).map(([name]) => name);
-  const colorMap = assignModelColors([topModelNames]);
+  const leaders = monthlyLeaders(monthlyModels);
+  // The recap shows the monthly winners together with the top model by spend.
+  const colorMap = assignModelColors([
+    topModelNames,
+    [...leaders.map((run) => run.model), ...topModelNames.slice(0, 1)],
+  ]);
+  const modelRuns = leaders.map((run) => ({ ...run, color: colorMap.get(run.model) ?? "#8b919c" }));
 
   const models: RecapModelRow[] = sortedModels.slice(0, 5).map(([model, stats]) => ({
     color: colorMap.get(model) ?? "#8b919c",
@@ -246,134 +259,75 @@ function buildRecapSummary(
   }));
 
   const agents: RecapAgentRow[] = [...byAgent.entries()]
-    .sort((a, b) => b[1].spendUsd - a[1].spendUsd || b[1].totalTokens - a[1].totalTokens)
-    .map(([source, stats]) => ({
-      activeDays: stats.dates.size,
+    .sort((a, b) => b[1] - a[1])
+    .map(([source, tokens]) => ({
       label: agentLabel(source),
-      sharePct: totalSpendUsd > 0 ? (stats.spendUsd / totalSpendUsd) * 100 : 0,
+      sharePct: (tokens / totalTokens) * 100,
       source,
-      spendUsd: stats.spendUsd,
-      totalTokens: stats.totalTokens,
+      totalTokens: tokens,
     }));
 
   const sortedDates = [...byDate.keys()].sort();
-  let peakDate: string | null = null;
-  let peakUsd = -1;
-  for (const date of sortedDates) {
-    const entry = byDate.get(date)!;
-    if (entry.totalUsd > peakUsd) {
-      peakUsd = entry.totalUsd;
-      peakDate = date;
-    }
-  }
-
-  let peakDay: RecapSummary["peakDay"] = null;
-  if (peakDate !== null) {
-    const entry = byDate.get(peakDate)!;
-    const topModelEntry = [...entry.byModelUsd.entries()].sort((a, b) => b[1] - a[1])[0];
-    peakDay = {
-      date: peakDate,
-      fullDateLabel: formatFullDayLabel(peakDate),
-      spendUsd: entry.totalUsd,
-      topModel: topModelEntry?.[0] ?? null,
-      totalTokens: entry.totalTokens,
-    };
-  }
-
   const dailySeries: RecapDailyPoint[] = sortedDates.map((date) => {
     const entry = byDate.get(date)!;
-    const monthIdx = Number(date.slice(5, 7)) - 1;
-    const segments: RecapDailySegment[] = [...entry.byModelUsd.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([model, usd]) => ({
-        color: colorMap.get(model) ?? "#8b919c",
-        model,
-        usd,
-      }));
     return {
       date,
-      month: (MONTHS_LONG[monthIdx] ?? "").slice(0, 3),
-      segments,
       totalTokens: entry.totalTokens,
       totalUsd: entry.totalUsd,
     };
   });
 
-  let busiestMonthIdx = 0;
-  for (let index = 1; index < monthlySpend.length; index += 1) {
-    if ((monthlySpend[index] ?? 0) > (monthlySpend[busiestMonthIdx] ?? 0)) {
-      busiestMonthIdx = index;
-    }
-  }
+  // The daily series stays chronological for the streak and cumulative chart.
+  const topSpendDays = dailySeries
+    .filter((day) => day.totalUsd > 0)
+    .sort((a, b) => b.totalUsd - a.totalUsd)
+    .slice(0, 3);
+  const peakSpend = Math.max(...monthlySpend);
+  const peakSpendMonths = monthlySpend.flatMap((spend, index) =>
+    spend > 0 && spend === peakSpend ? [index] : [],
+  );
 
-  let peakWeekdayIdx = 0;
-  for (let index = 1; index < weekdaySpend.length; index += 1) {
-    if ((weekdaySpend[index] ?? 0) > (weekdaySpend[peakWeekdayIdx] ?? 0)) {
-      peakWeekdayIdx = index;
-    }
-  }
-
-  const longestStreakDays = longestStreakFromDates(sortedDates);
+  const streak = longestStreak(dailySeries);
+  // A gap breaks a run, but only a different winner counts as a change.
+  const topModelChanges = modelRuns.filter(
+    (run, i) => i > 0 && run.model !== modelRuns[i - 1]?.model,
+  ).length;
+  let cumulative = 0;
+  const halfwayDate =
+    dailySeries.find((day) => {
+      cumulative += day.totalTokens;
+      return cumulative >= totalTokens / 2;
+    })?.date ?? null;
 
   return {
     activeDays: sortedDates.length,
     agents,
     avatarUrl: viewer.avatarUrl,
-    busiestMonth: {
-      index: busiestMonthIdx,
-      name: MONTHS_LONG[busiestMonthIdx] ?? "January",
-      spendUsd: monthlySpend[busiestMonthIdx] ?? 0,
-    },
+    monthComparison: compareMonths(monthlyTokens),
+    monthlyTokens,
+    monthlySpend,
+    peakSpendMonths,
+    modelCount: byModel.size,
+    modelRuns,
+    topModelChanges,
+    multiAgentDays: [...byDate.values()].filter((day) => day.agents.size > 1).length,
+    halfwayDate,
+    streak,
     dailySeries,
     daysInYear: dayNumber(`${year + 1}-01-01`) - dayNumber(`${year}-01-01`),
     inputAndCacheTokens: Math.max(0, totalTokens - outputTokens),
     leaderboardRank: daily.leaderboardRank ?? null,
     login: viewer.login,
-    longestStreakDays,
+    longestStreakDays: streak?.days ?? 0,
     models,
-    monthlySpend,
     outputTokens,
-    peakDay,
-    peakWeekday: {
-      index: peakWeekdayIdx,
-      name: WEEKDAYS_MONDAY_FIRST[peakWeekdayIdx] ?? "Monday",
-      sharePct: totalSpendUsd > 0 ? ((weekdaySpend[peakWeekdayIdx] ?? 0) / totalSpendUsd) * 100 : 0,
-      spendUsd: weekdaySpend[peakWeekdayIdx] ?? 0,
-    },
+    topSpendDays,
     totalSpendUsd,
     totalTokens,
-    weekdaySpend,
     year,
   };
 }
 
-/** Models that actually appear in `series`, ordered by total spend descending. */
-function getSeriesLegendModels(
-  series: readonly RecapDailyPoint[],
-): { color: string; model: string; usd: number }[] {
-  const totals = new Map<string, { color: string; usd: number }>();
-  for (const day of series) {
-    for (const seg of day.segments) {
-      const existing = totals.get(seg.model);
-      if (existing === undefined) {
-        totals.set(seg.model, { color: seg.color, usd: seg.usd });
-      } else {
-        existing.usd += seg.usd;
-      }
-    }
-  }
+export { buildRecapSummary, formatFullDayLabel, getIdenticonGrid, MONTHS_LONG };
 
-  return [...totals.entries()]
-    .map(([model, info]) => ({ color: info.color, model, usd: info.usd }))
-    .sort((a, b) => b.usd - a.usd);
-}
-
-export {
-  buildRecapSummary,
-  formatFullDayLabel,
-  getIdenticonGrid,
-  getSeriesLegendModels,
-  longestStreakFromDates,
-};
-
-export type { RecapAgentRow, RecapDailyPoint, RecapDailySegment, RecapModelRow, RecapSummary };
+export type { RecapAgentRow, RecapDailyPoint, RecapModelRow, RecapSummary };

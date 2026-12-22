@@ -1,49 +1,36 @@
-import { expect, it, onTestFinished, vi } from "vite-plus/test";
+// @vitest-environment happy-dom
+import { expect, it } from "vite-plus/test";
+import { snapshotSlide } from "./export-card";
 
-import { buildRecapSummary } from "../../lib/recap";
-import { renderRecapCardPng } from "./export-card";
+it("exports the complete counter value without changing the live slide", () => {
+  const stage = document.createElement("div");
+  stage.innerHTML =
+    '<button>Pause</button><section class="tm-card" data-card="total"><span data-count="157.12B"><span>40.2B</span></span><svg><rect /></svg></section>';
+  const slide = stage.querySelector("section")!;
+  const snapshot = snapshotSlide(slide, "alice", null);
+  expect(snapshot.querySelector("section")?.textContent).toBe("157.12B");
+  expect(snapshot.querySelector("button")).toBeNull();
+  expect(snapshot.querySelector("rect")).not.toBeNull();
+  expect(slide.textContent).toBe("40.2B");
+  expect(slide.querySelector("footer")).toBeNull();
+});
 
-it.each(["og", "square", "story"] as const)(
-  "draws the rank once and the year only in the %s footer",
-  async (format) => {
-    const text: string[] = [];
-    const canvas = {
-      getContext: () => ({
-        beginPath() {},
-        fillRect() {},
-        fillText(value: string) {
-          text.push(value);
-        },
-        lineTo() {},
-        moveTo() {},
-        scale() {},
-        stroke() {},
-        strokeRect() {},
-      }),
-      toBlob: (done: BlobCallback) => done(new Blob()),
-    };
-    vi.stubGlobal("document", { createElement: () => canvas });
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
+it("embeds the profile photo and handle on the left and the site name on the right", () => {
+  const slide = document.createElement("section");
+  slide.innerHTML = '<img src="https://avatars.githubusercontent.com/u/1"/>';
+  const avatar = "data:image/png;base64,aW1hZ2U=";
+  const snapshot = snapshotSlide(slide, "alice", avatar);
+  const footer = snapshot.querySelector("footer")!;
+  expect(footer.firstElementChild?.getAttribute("src")).toBe(avatar);
+  expect(footer.querySelector("span")?.textContent).toBe("@alice");
+  expect(footer.lastElementChild?.textContent).toBe("tokenmaxxing.sh");
+  expect(snapshot.querySelector("section img")?.getAttribute("src")).toBe(avatar);
+});
 
-    const summary = buildRecapSummary(
-      { avatarUrl: null, login: "alice" },
-      {
-        days: [
-          { date: "2026-01-02", key: "model", outputTokens: 10, spendUsd: 3, totalTokens: 40 },
-        ],
-        leaderboardRank: 58,
-        range: { firstDate: "2026-01-01", lastDate: "2026-12-31" },
-      },
-      2026,
-    );
-    await renderRecapCardPng(summary, "dark", format);
-
-    expect(text.slice(0, 2)).toEqual(["alice", "TOTAL SPEND"]);
-    expect(text.slice(5, 7)).toEqual(["SPEND RANK", "#58"]);
-    expect(text.filter((label) => label.includes("#"))).toEqual(["#58"]);
-    expect(text.filter((label) => label.includes("2026"))).toEqual(["2026 Recap"]);
-    expect(text.slice(-2)).toEqual(["tokenmaxxing.sh/alice", "2026 Recap"]);
-  },
-);
+it("renders the login as literal text and strips external images on fallback", () => {
+  const slide = document.createElement("section");
+  slide.innerHTML = '<img src="https://example.com/remote.png"/>';
+  const snapshot = snapshotSlide(slide, "<b>login</b>", null);
+  expect(snapshot.querySelector("b,img")).toBeNull();
+  expect(snapshot.querySelector("footer span")?.textContent).toBe("@<b>login</b>");
+});
