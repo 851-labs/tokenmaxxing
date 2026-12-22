@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { expect, it } from "vite-plus/test";
-import { snapshotSlide } from "./export-card";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { saveSlide, snapshotSlide } from "./export-card";
 
 it("exports the complete counter value without changing the live slide", () => {
   const stage = document.createElement("div");
@@ -33,4 +33,71 @@ it("renders the login as literal text and strips external images on fallback", (
   const snapshot = snapshotSlide(slide, "<b>login</b>", null);
   expect(snapshot.querySelector("b,img")).toBeNull();
   expect(snapshot.querySelector("footer span")?.textContent).toBe("@<b>login</b>");
+});
+
+describe("saving a recap PNG", () => {
+  const file = new File(["image"], "tokenmaxxing-2026-alice-total.png", { type: "image/png" });
+
+  function mockDownload() {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:recap");
+    return vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    { userAgent: "iPhone", platform: "iPhone", maxTouchPoints: 5 },
+    { userAgent: "Macintosh", platform: "MacIntel", maxTouchPoints: 5 },
+  ])("shares only the image on iOS reporting $userAgent", async (device) => {
+    const share = vi.fn();
+    const canShare = vi.fn(() => true);
+    vi.stubGlobal("navigator", { ...device, canShare, share });
+    const click = mockDownload();
+
+    await saveSlide(file);
+    expect(canShare).toHaveBeenCalledWith({ files: [file] });
+    expect(share).toHaveBeenCalledWith({ files: [file] });
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("leaves the recap alone when the user cancels the share sheet", async () => {
+    const share = vi.fn().mockRejectedValue(new DOMException("Cancelled", "AbortError"));
+    vi.stubGlobal("navigator", { userAgent: "iPhone", canShare: () => true, share });
+    const click = mockDownload();
+
+    await saveSlide(file);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { userAgent: "iPhone" },
+    { userAgent: "iPad", canShare: () => false, share: vi.fn() },
+    {
+      userAgent: "Macintosh",
+      platform: "MacIntel",
+      maxTouchPoints: 0,
+      canShare: () => true,
+      share: vi.fn(),
+    },
+  ])("downloads normally on $userAgent without iOS image sharing", async (device) => {
+    vi.stubGlobal("navigator", device);
+    const click = mockDownload();
+
+    await saveSlide(file);
+    if (device.share) expect(device.share).not.toHaveBeenCalled();
+    expect(click.mock.contexts[0]).toMatchObject({ download: file.name, href: "blob:recap" });
+  });
+
+  it("downloads the PNG if Safari blocks sharing after the tap expires", async () => {
+    const share = vi.fn().mockRejectedValue(new DOMException("Expired", "NotAllowedError"));
+    vi.stubGlobal("navigator", { userAgent: "iPhone", canShare: () => true, share });
+    const click = mockDownload();
+
+    await saveSlide(file);
+    expect(share).toHaveBeenCalledOnce();
+    expect(click.mock.contexts[0]).toMatchObject({ download: file.name, href: "blob:recap" });
+  });
 });
