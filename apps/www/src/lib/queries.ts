@@ -27,6 +27,7 @@ const queryKeys = {
   /** Prefix of both the profile summary and its daily rows. */
   profile: (login: string) => ["profile", login] as const,
   profileDaily: (login: string) => ["profile", login, "daily"] as const,
+  recapStory: ["recap", "story"] as const,
   stats: ["stats"],
   tokens: ["me", "tokens"],
 } as const;

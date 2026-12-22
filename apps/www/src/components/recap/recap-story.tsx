@@ -6,17 +6,12 @@ import {
   CircleNotch,
   Pause,
   Play,
-  X,
 } from "@phosphor-icons/react/ssr";
-import { useQuery } from "@tanstack/react-query";
-import type { CSSProperties, HTMLAttributes, PointerEvent, KeyboardEvent } from "react";
+import type { ProfileDailyResponse } from "@tokenmaxxing/api-contract";
+import type { CSSProperties, HTMLAttributes, PointerEvent, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { DEFAULT_FAVICON_URL } from "../../lib/favicon";
-
 import { formatInteger, formatMonthDay, formatTokens, formatUsd } from "../../lib/format";
-import { profileDailyQueryOptions } from "../../lib/queries";
-import { SITE_NAME } from "../../lib/site";
 import {
   buildRecapSummary,
   getIdenticonGrid,
@@ -26,6 +21,7 @@ import {
 import { AGENT_ICONS } from "../../routes/(home)/-components/agent-icons";
 import { RecapCard } from "./recap-card";
 import { MonthlyBars, StreakCalendar, TokenCurve } from "./recap-charts";
+import { prefersReducedMotion, RecapHeader } from "./recap-chrome";
 import { RecapDailyChart } from "./recap-daily-chart";
 
 type CardId =
@@ -64,11 +60,6 @@ const ALL_CARDS: readonly CardSpec[] = [
 const MONTHS_SHORT = MONTHS_LONG.map((month) => month.slice(0, 3));
 const HOLD_MS = 220;
 const EXIT_MS = 180;
-const CLOSE_MS = 180;
-
-function prefersReducedMotion() {
-  return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-}
 
 function easeOutCubic(t: number): number {
   return 1 - (1 - t) ** 3;
@@ -160,21 +151,8 @@ function In({
   );
 }
 
-function IntroCard({
-  avatarUrl,
-  error,
-  loading,
-  login,
-  summary,
-  year,
-}: {
-  avatarUrl: string | null;
-  year: number;
-  error: boolean;
-  loading: boolean;
-  login: string;
-  summary: RecapSummary | null;
-}) {
+function IntroCard({ summary }: { summary: RecapSummary }) {
+  const { avatarUrl, login, year } = summary;
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
 
   return (
@@ -188,15 +166,11 @@ function IntroCard({
         </In>
         <In i={2}>
           <p className="max-w-md text-base leading-relaxed text-foreground/75 tabular-nums">
-            {loading
-              ? "Loading your usage…"
-              : error || summary === null
-                ? "Could not load usage data right now. Close and try again."
-                : summary.activeDays === 0
-                  ? `No usage recorded for ${year}.`
-                  : summary.activeDays === summary.longestStreakDays
-                    ? null
-                    : `You were active on ${formatInteger(summary.activeDays)} days.`}
+            {summary.activeDays === 0
+              ? `No usage recorded for ${year}.`
+              : summary.activeDays === summary.longestStreakDays
+                ? null
+                : `You were active on ${formatInteger(summary.activeDays)} days.`}
           </p>
         </In>
       </div>
@@ -783,26 +757,30 @@ function CadenceCard({ summary }: { summary: RecapSummary }) {
 
 interface RecapStoryProps {
   avatarUrl: string | null;
+  closing: boolean;
+  daily: ProfileDailyResponse;
+  dialogRef: RefObject<HTMLDialogElement | null>;
   login: string;
   onClose: () => void;
   year: number;
 }
 
-function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
-  const dailyQuery = useQuery(profileDailyQueryOptions(login, year));
-
-  const loading = dailyQuery.isPending;
-  const error = dailyQuery.isError && !dailyQuery.data;
-
-  const summary = useMemo(() => {
-    if (dailyQuery.data === undefined) {
-      return null;
-    }
-    return buildRecapSummary({ avatarUrl, login }, dailyQuery.data, year);
-  }, [avatarUrl, dailyQuery.data, login, year]);
+function RecapStory({
+  avatarUrl,
+  closing,
+  daily,
+  dialogRef,
+  login,
+  onClose,
+  year,
+}: RecapStoryProps) {
+  const summary = useMemo(
+    () => buildRecapSummary({ avatarUrl, login }, daily, year),
+    [avatarUrl, daily, login, year],
+  );
 
   const cards = useMemo(() => {
-    if (summary === null || summary.activeDays === 0) {
+    if (summary.activeDays === 0) {
       return [ALL_CARDS[0]!];
     }
     return ALL_CARDS.filter((spec) => {
@@ -821,13 +799,11 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(prefersReducedMotion);
   const [held, setHeld] = useState(false);
-  const [closing, setClosing] = useState(false);
   const [replayKey, setReplayKey] = useState(0);
   const [leaving, setLeaving] = useState<{ id: CardId; key: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
 
-  const overlayRef = useRef<HTMLDialogElement>(null);
   const slideRef = useRef<HTMLElement>(null);
   const shownRef = useRef<{ id: CardId; key: string } | null>(null);
   const pressRef = useRef({ at: 0, timer: 0, x: 0, y: 0 });
@@ -839,18 +815,7 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
   const effectivelyPaused = paused || held || saving || !playable || isLast || closing;
   const activeKey = `${login}-${card.id}-${safeIndex}-${replayKey}`;
 
-  useLayoutEffect(() => {
-    const dialog = overlayRef.current!;
-    const previousOverflow = document.body.style.overflow;
-    dialog.showModal();
-    dialog.focus({ preventScroll: true });
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.clearTimeout(pressRef.current.timer);
-      dialog.close();
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
+  useEffect(() => () => window.clearTimeout(pressRef.current.timer), []);
 
   useEffect(() => {
     // Moving on with the keyboard while holding a card must not pause its successor.
@@ -869,18 +834,18 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
 
   useLayoutEffect(() => {
     // Replay and slide changes can remove or disable the focused control.
-    const dialog = overlayRef.current;
+    const dialog = dialogRef.current;
     const focused = document.activeElement;
     if (dialog && (!dialog.contains(focused) || focused?.closest(":disabled, [inert]"))) {
       dialog.focus({ preventScroll: true });
     }
 
     setSaveFailed(false);
-  }, [activeKey]);
+  }, [activeKey, dialogRef]);
 
   const save = async () => {
     const slide = slideRef.current;
-    if (!slide || !summary || saving) return;
+    if (!slide || saving) return;
     setSaving(true);
     setSaveFailed(false);
     try {
@@ -906,13 +871,6 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
 
-  const close = () => setClosing(true);
-  useEffect(() => {
-    if (!closing) return undefined;
-    const timer = window.setTimeout(onClose, prefersReducedMotion() ? 0 : CLOSE_MS);
-    return () => window.clearTimeout(timer);
-  }, [closing, onClose]);
-
   const go = useCallback(
     (delta: number) => {
       setIndex((curr) => Math.max(0, Math.min(cards.length - 1, curr + delta)));
@@ -926,28 +884,30 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
     setReplayKey((key) => key + 1);
   }, []);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      close();
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      go(1);
-    } else if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      go(-1);
-    } else if (event.key === " ") {
-      const tag = (event.target as HTMLElement).tagName;
-      if (tag !== "BUTTON" && tag !== "A") {
+  useEffect(() => {
+    const dialog = dialogRef.current!;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      if (event.key === "ArrowRight") {
         event.preventDefault();
-        setPaused((prev) => !prev);
+        go(1);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        go(-1);
+      } else if (event.key === " ") {
+        const tag = (event.target as HTMLElement).tagName;
+        if (tag !== "BUTTON" && tag !== "A") {
+          event.preventDefault();
+          setPaused((prev) => !prev);
+        }
+      } else if (event.key.toLowerCase() === "r") {
+        event.preventDefault();
+        replay();
       }
-    } else if (event.key.toLowerCase() === "r") {
-      event.preventDefault();
-      replay();
-    }
-  };
+    };
+    dialog.addEventListener("keydown", onKeyDown);
+    return () => dialog.removeEventListener("keydown", onKeyDown);
+  }, [dialogRef, go, replay]);
 
   const onTapDown = (event: PointerEvent) => {
     if (
@@ -989,19 +949,9 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
   };
 
   const renderCardBody = (id: CardId) => {
-    if (id === "intro" || summary === null) {
-      return (
-        <IntroCard
-          avatarUrl={avatarUrl}
-          year={year}
-          error={error}
-          loading={loading}
-          login={login}
-          summary={summary}
-        />
-      );
-    }
     switch (id) {
+      case "intro":
+        return <IntroCard summary={summary} />;
       case "total":
         return <TotalCard summary={summary} />;
       case "spend":
@@ -1031,175 +981,137 @@ function RecapStory({ avatarUrl, login, onClose, year }: RecapStoryProps) {
   ];
 
   return (
-    <dialog
-      ref={overlayRef}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      aria-label={`Tokenmaxxing Recap for ${login}`}
-      data-closing={closing ? "true" : "false"}
-      onKeyDown={onKeyDown}
-      className="tm-overlay outline-none"
-    >
-      <div className="absolute inset-0" aria-hidden="true" onClick={close} />
-
-      <div className="tm-frame">
-        <div
-          className="tm-stage"
-          style={{ "--tm-card-ms": `${card.ms || 6500}ms` } as CSSProperties}
-        >
-          <div className="tm-chrome">
-            <span className="sr-only" aria-live="polite">
-              {card.label}, slide {safeIndex + 1} of {cards.length}
-            </span>
-            <div className="tm-progress" role="group" aria-label="Recap slides">
-              {cards.map((spec, idx) => {
-                const state =
-                  idx < safeIndex || (isLast && idx === safeIndex)
-                    ? "done"
-                    : idx === safeIndex
-                      ? "active"
-                      : "todo";
-                return (
-                  <button
-                    key={`${spec.id}-${replayKey}`}
-                    type="button"
-                    aria-current={idx === safeIndex ? "step" : undefined}
-                    aria-label={`${idx + 1}. ${spec.label}`}
-                    onClick={() => setIndex(idx)}
-                    className="tm-progress-seg"
-                    data-state={state}
-                    data-paused={effectivelyPaused ? "true" : "false"}
-                  >
-                    <span
-                      key={idx === safeIndex ? activeKey : "idle"}
-                      className="tm-progress-fill"
-                      onAnimationEnd={
-                        idx === safeIndex && !effectivelyPaused ? () => go(1) : undefined
-                      }
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-2 flex h-10 items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <img alt="" className="size-5" height={20} src={DEFAULT_FAVICON_URL} width={20} />
-                <span className="tm-site-name shrink-0 text-xs font-semibold text-foreground/90">
-                  {SITE_NAME}
-                </span>
-                <span className="tm-site-name text-xs text-foreground/45">/</span>
-                <span className="truncate font-mono text-xs text-foreground/75">@{login}</span>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1">
-                {playable && (
-                  <button
-                    type="button"
-                    onClick={save}
-                    disabled={saving}
-                    aria-label={`Save ${card.label} as PNG`}
-                    aria-busy={saving}
-                    className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
-                  >
-                    {saving ? (
-                      <CircleNotch
-                        className="size-4 motion-safe:animate-spin"
-                        weight="bold"
-                        aria-hidden
-                      />
-                    ) : (
-                      <DownloadSimple className="size-[18px]" weight="bold" aria-hidden />
-                    )}
-                  </button>
-                )}
-                {isLast ? (
-                  <button
-                    type="button"
-                    onClick={replay}
-                    aria-label="Replay"
-                    className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
-                  >
-                    <ArrowCounterClockwise className="size-4" weight="bold" aria-hidden />
-                  </button>
-                ) : playable ? (
-                  <button
-                    type="button"
-                    onClick={() => setPaused((prev) => !prev)}
-                    aria-label={paused ? "Resume story" : "Pause story"}
-                    aria-keyshortcuts="Space"
-                    className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
-                  >
-                    {paused ? (
-                      <Play className="size-4" weight="fill" aria-hidden="true" />
-                    ) : (
-                      <Pause className="size-4" weight="fill" aria-hidden="true" />
-                    )}
-                  </button>
-                ) : null}
-
+    <>
+      <div className="tm-stage" style={{ "--tm-card-ms": `${card.ms || 6500}ms` } as CSSProperties}>
+        <div className="tm-chrome">
+          <span className="sr-only" aria-live="polite">
+            {card.label}, slide {safeIndex + 1} of {cards.length}
+          </span>
+          <div className="tm-progress" role="group" aria-label="Recap slides">
+            {cards.map((spec, idx) => {
+              const state =
+                idx < safeIndex || (isLast && idx === safeIndex)
+                  ? "done"
+                  : idx === safeIndex
+                    ? "active"
+                    : "todo";
+              return (
                 <button
+                  key={`${spec.id}-${replayKey}`}
                   type="button"
-                  onClick={close}
-                  aria-label="Close Recap"
-                  aria-keyshortcuts="Escape"
-                  className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
+                  aria-current={idx === safeIndex ? "step" : undefined}
+                  aria-label={`${idx + 1}. ${spec.label}`}
+                  onClick={() => setIndex(idx)}
+                  className="tm-progress-seg"
+                  data-state={state}
+                  data-paused={effectivelyPaused ? "true" : "false"}
                 >
-                  <X className="size-4" weight="bold" aria-hidden="true" />
+                  <span
+                    key={idx === safeIndex ? activeKey : "idle"}
+                    className="tm-progress-fill"
+                    onAnimationEnd={
+                      idx === safeIndex && !effectivelyPaused ? () => go(1) : undefined
+                    }
+                  />
                 </button>
-              </div>
-            </div>
+              );
+            })}
           </div>
 
-          {saveFailed && (
-            <p
-              role="alert"
-              className="absolute inset-x-0 bottom-3 z-10 bg-background p-2 text-center text-sm"
-            >
-              Couldn’t save this slide. Try again.
-            </p>
-          )}
-          {entries.map((entry) => (
-            <section
-              key={entry.key}
-              ref={entry.active ? slideRef : undefined}
-              className="tm-card"
-              inert={!entry.active}
-              onPointerDown={onTapDown}
-              onPointerUp={onTapUp}
-              onPointerCancel={onTapCancel}
-              onLostPointerCapture={onTapCancel}
-              data-card={entry.id}
-              data-leaving={entry.active ? undefined : "true"}
-              aria-hidden={entry.active ? undefined : "true"}
-            >
-              {renderCardBody(entry.id)}
-            </section>
-          ))}
+          <RecapHeader login={login} onClose={onClose}>
+            {playable && (
+              <button
+                type="button"
+                onClick={save}
+                disabled={saving}
+                aria-label={`Save ${card.label} as PNG`}
+                aria-busy={saving}
+                className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
+              >
+                {saving ? (
+                  <CircleNotch
+                    className="size-4 motion-safe:animate-spin"
+                    weight="bold"
+                    aria-hidden
+                  />
+                ) : (
+                  <DownloadSimple className="size-[18px]" weight="bold" aria-hidden />
+                )}
+              </button>
+            )}
+            {isLast ? (
+              <button
+                type="button"
+                onClick={replay}
+                aria-label="Replay"
+                className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
+              >
+                <ArrowCounterClockwise className="size-4" weight="bold" aria-hidden />
+              </button>
+            ) : playable ? (
+              <button
+                type="button"
+                onClick={() => setPaused((prev) => !prev)}
+                aria-label={paused ? "Resume story" : "Pause story"}
+                aria-keyshortcuts="Space"
+                className="tm-btn-press flex size-9 items-center justify-center text-foreground/75 hover:bg-foreground/10 hover:text-foreground"
+              >
+                {paused ? (
+                  <Play className="size-4" weight="fill" aria-hidden="true" />
+                ) : (
+                  <Pause className="size-4" weight="fill" aria-hidden="true" />
+                )}
+              </button>
+            ) : null}
+          </RecapHeader>
         </div>
 
-        <button
-          type="button"
-          className="tm-side-nav tm-side-prev"
-          onClick={() => go(-1)}
-          disabled={safeIndex === 0}
-          aria-label="Previous slide"
-        >
-          <CaretLeft className="size-5" weight="bold" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="tm-side-nav tm-side-next"
-          onClick={() => go(1)}
-          disabled={isLast || !playable}
-          aria-label="Next slide"
-        >
-          <CaretRight className="size-5" weight="bold" aria-hidden="true" />
-        </button>
+        {saveFailed && (
+          <p
+            role="alert"
+            className="absolute inset-x-0 bottom-3 z-10 bg-background p-2 text-center text-sm"
+          >
+            Couldn’t save this slide. Try again.
+          </p>
+        )}
+        {entries.map((entry) => (
+          <section
+            key={entry.key}
+            ref={entry.active ? slideRef : undefined}
+            className="tm-card"
+            inert={!entry.active}
+            onPointerDown={onTapDown}
+            onPointerUp={onTapUp}
+            onPointerCancel={onTapCancel}
+            onLostPointerCapture={onTapCancel}
+            data-card={entry.id}
+            data-leaving={entry.active ? undefined : "true"}
+            aria-hidden={entry.active ? undefined : "true"}
+          >
+            {renderCardBody(entry.id)}
+          </section>
+        ))}
       </div>
-    </dialog>
+
+      <button
+        type="button"
+        className="tm-side-nav tm-side-prev"
+        onClick={() => go(-1)}
+        disabled={safeIndex === 0}
+        aria-label="Previous slide"
+      >
+        <CaretLeft className="size-5" weight="bold" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="tm-side-nav tm-side-next"
+        onClick={() => go(1)}
+        disabled={isLast || !playable}
+        aria-label="Next slide"
+      >
+        <CaretRight className="size-5" weight="bold" aria-hidden="true" />
+      </button>
+    </>
   );
 }
 
