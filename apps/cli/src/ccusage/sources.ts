@@ -1,10 +1,11 @@
 import { USAGE_SOURCES, type UsageSource } from "@tokenmaxxing/api-contract";
 
 /**
- * Per-source invocation strategy. Every supported agent maps to one focused
+ * Per-source invocation strategy. Local agents map to one focused
  * `ccusage <subcommand> daily` run; rows get tagged with `source` by the
  * aggregator. The unified `ccusage daily` is never used — it mixes agents
- * into untagged rows.
+ * into untagged rows. Capy usage is read from the Capy API instead (see
+ * `capy/usage.ts`); its entry keeps the source list and display order.
  */
 
 /**

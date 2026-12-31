@@ -3151,7 +3151,8 @@
                             "goose",
                             "droid",
                             "codebuff",
-                            "openclaw"
+                            "openclaw",
+                            "capy"
                           ]
                         }
                       },
@@ -3198,7 +3199,8 @@
                                 "goose",
                                 "droid",
                                 "codebuff",
-                                "openclaw"
+                                "openclaw",
+                                "capy"
                               ]
                             }
                           },
@@ -3443,7 +3445,8 @@
                                 "goose",
                                 "droid",
                                 "codebuff",
-                                "openclaw"
+                                "openclaw",
+                                "capy"
                               ]
                             }
                           },

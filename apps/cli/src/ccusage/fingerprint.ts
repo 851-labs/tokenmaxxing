@@ -213,6 +213,10 @@ async function sourceLogRoots(
         ...(splitPaths(env.PI_AGENT_DIR) ?? []).map((path) => tree(path, ["jsonl"])),
         ...configFiles,
       ];
+    case "capy":
+      // Capy usage lives behind its API, not in local logs, so there is no
+      // local corpus to fingerprint; scheduled runs always check the API.
+      return null;
   }
 }
 

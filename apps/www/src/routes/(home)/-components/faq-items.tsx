@@ -15,6 +15,8 @@ interface HomeFaqItem extends FaqItem {
   answer?: ReactNode;
 }
 
+const LOCAL_AGENT_SENTENCE = supportedAgentSentenceList({ exclude: ["capy"] });
+
 const FAQ_ITEMS: readonly HomeFaqItem[] = [
   {
     question: "What is tokenmaxxing?",
@@ -44,10 +46,11 @@ const FAQ_ITEMS: readonly HomeFaqItem[] = [
     answer: (
       <>
         tokenmaxxing uses <ExternalLink href={CCUSAGE_URL}>ccusage</ExternalLink> to parse local
-        usage from {supportedAgentSentenceList()}.
+        usage from {LOCAL_AGENT_SENTENCE}, and reads Capy usage from Capy&apos;s API with{" "}
+        <Code>CAPY_API_KEY</Code>.
       </>
     ),
-    answerText: `tokenmaxxing uses ccusage to parse local usage from ${supportedAgentSentenceList()}.`,
+    answerText: `tokenmaxxing uses ccusage to parse local usage from ${LOCAL_AGENT_SENTENCE}, and reads Capy usage from Capy's API with CAPY_API_KEY.`,
   },
   {
     question: "What data gets uploaded?",

@@ -288,6 +288,28 @@ describe("nextSourceCadenceState", () => {
     expect(next.sources.claude).toMatchObject({ fingerprint: "claude-old", lastRunMs: 180_000 });
   });
 
+  it("leaves a not-configured source alone so it catches up once configured", () => {
+    const withCapy: SourceCadenceState = {
+      ...previous,
+      sources: {
+        ...previous.sources,
+        capy: { fingerprintAt: "2026-09-20T09:00:00.000Z" },
+      },
+    };
+    const next = nextSourceCadenceState(withCapy, {
+      cliVersion: "0.8.0",
+      fingerprints: { capy: null },
+      plannedAt,
+      plans: { capy: reuse },
+      result: syncResult([
+        { reason: "not_configured", source: "capy", status: "skipped", summary: null },
+      ]),
+      timeZone: "UTC",
+    });
+
+    expect(next.sources.capy).toEqual(withCapy.sources.capy);
+  });
+
   it("records unchanged sources as current and empty ones as uploaded", () => {
     const next = commit(
       {

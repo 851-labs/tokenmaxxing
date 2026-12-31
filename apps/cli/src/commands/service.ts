@@ -5513,10 +5513,11 @@ function writeServiceFiles(
       for (const legacyWrapperPath of legacyServiceWrapperPaths(paths)) {
         await rm(legacyWrapperPath, { force: true });
       }
+      // The wrapper can carry CAPY_API_KEY, so only its owner may read it.
       const wrapperChanged = await writeFileIfChanged(
         paths.wrapperPath,
         wrapper,
-        paths.backend === "windows-task-scheduler" ? undefined : 0o755,
+        paths.backend === "windows-task-scheduler" ? undefined : 0o700,
       );
       const launcherPath = windowsLauncherPath(paths);
       if (launcherPath !== null) {
@@ -6110,6 +6111,11 @@ const SERVICE_SOURCE_ROOT_ENV_KEYS = [
   "XDG_CONFIG_HOME",
 ] as const;
 
+// Capy's API settings travel with the wrapper because Capy usage is fetched
+// remotely rather than from a local source root. Doctor checks them for drift
+// too, but never prints the key itself.
+const SERVICE_CAPY_ENV_KEYS = ["CAPY_API_KEY", "CAPY_API_URL", "CAPY_USER_ID"] as const;
+
 // Environment the scheduled wrapper re-exports; PATH is always set (made
 // stable across shells, with a default) and empty or unset values are omitted.
 const SERVICE_ENV_KEYS = [
@@ -6118,6 +6124,7 @@ const SERVICE_ENV_KEYS = [
   "LOCALAPPDATA",
   "APPDATA",
   ...SERVICE_SOURCE_ROOT_ENV_KEYS,
+  ...SERVICE_CAPY_ENV_KEYS,
   "TOKENMAXXING_CONFIG_DIR",
   "TOKENMAXXING_ENV",
   "TOKENMAXXING_API_URL",
@@ -6154,9 +6161,10 @@ interface ServiceEnvDrift {
 }
 
 /**
- * Compares the source roots baked into an installed wrapper with the current
- * shell. Roots are only captured at install/repair, so a changed
- * `CODEX_HOME` silently keeps the service on the old location until repair.
+ * Compares the source roots and Capy API settings baked into an installed
+ * wrapper with the current shell. They are only captured at install/repair, so
+ * a changed `CODEX_HOME` or `CAPY_API_KEY` silently keeps the service on the
+ * old value until repair.
  */
 function serviceEnvDrift(
   wrapper: string,
@@ -6165,7 +6173,7 @@ function serviceEnvDrift(
   const serviceEnv = parseServiceWrapperEnv(wrapper);
   const current = capturedServiceEnv(env);
 
-  return SERVICE_SOURCE_ROOT_ENV_KEYS.flatMap((key) =>
+  return [...SERVICE_SOURCE_ROOT_ENV_KEYS, ...SERVICE_CAPY_ENV_KEYS].flatMap((key) =>
     serviceEnv[key] === current[key]
       ? []
       : [{ current: current[key], key, service: serviceEnv[key] }],
@@ -6206,9 +6214,10 @@ function doctorServiceEnvCheck(
   }
 
   const changes = drift
-    .map(
-      ({ current, key, service }) =>
-        `${key} is ${service ?? "unset"} for the service but ${current ?? "unset"} here`,
+    .map(({ current, key, service }) =>
+      key === "CAPY_API_KEY"
+        ? "CAPY_API_KEY differs between the service and this shell"
+        : `${key} is ${service ?? "unset"} for the service but ${current ?? "unset"} here`,
     )
     .join("; ");
   return doctorProblem("warn", "source roots", changes, `repair with ${serviceRepairCommand()}`);

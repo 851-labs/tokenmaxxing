@@ -36,10 +36,11 @@ function PrivacyPage() {
 
       <LegalSection title="How data is sourced">
         The CLI uses <ExternalLink href={CCUSAGE_URL}>ccusage</ExternalLink> to parse usage locally
-        from supported coding agents ({supportedAgentSentenceList()}). It only reads usage data that
-        still exists on your computer; if an agent has already cleaned up its local logs, that data
-        cannot be recovered or uploaded. You can preview exactly what would be sent with{" "}
-        <Code>tokenmaxxing sync --dry-run</Code>.
+        from supported coding agents ({supportedAgentSentenceList({ exclude: ["capy"] })}). Local
+        agents only expose usage data that still exists on your computer; if an agent has already
+        cleaned up its local logs, that data cannot be recovered or uploaded. Capy usage is read
+        from Capy&apos;s API with your own <Code>CAPY_API_KEY</Code> instead of local logs. You can
+        preview exactly what would be sent with <Code>tokenmaxxing sync --dry-run</Code>.
       </LegalSection>
 
       <LegalSection title="What is public and what is private">

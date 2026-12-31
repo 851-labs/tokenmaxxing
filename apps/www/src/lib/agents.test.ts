@@ -13,16 +13,24 @@ describe("supported agents", () => {
     expect(supportedAgentSentenceList()).toBe(
       "Claude Code, OpenAI Codex, OpenCode, Gemini CLI, GitHub Copilot CLI, Hermes Agent, Pi, " +
         "Oh My Pi, Grok Build CLI, Antigravity, ZCode, Amp, Qwen Code, Kimi CLI, Kilo Code, Goose, Droid, " +
-        "Codebuff, and OpenClaw",
+        "Codebuff, OpenClaw, and Capy",
     );
   });
 
   it("counts the agents past a limit", () => {
     expect(supportedAgentSentenceList({ limit: 4 })).toBe(
-      "Claude Code, OpenAI Codex, OpenCode, Gemini CLI, and 15 more agents",
+      "Claude Code, OpenAI Codex, OpenCode, Gemini CLI, and 16 more agents",
     );
     expect(supportedAgentSentenceList({ limit: SUPPORTED_AGENTS.length })).toBe(
       supportedAgentSentenceList(),
+    );
+  });
+
+  it("can leave the remote Capy source out of local-agent prose", () => {
+    expect(supportedAgentSentenceList({ exclude: ["capy"] })).toBe(
+      "Claude Code, OpenAI Codex, OpenCode, Gemini CLI, GitHub Copilot CLI, Hermes Agent, Pi, " +
+        "Oh My Pi, Grok Build CLI, Antigravity, ZCode, Amp, Qwen Code, Kimi CLI, Kilo Code, Goose, Droid, " +
+        "Codebuff, and OpenClaw",
     );
   });
 
@@ -30,6 +38,7 @@ describe("supported agents", () => {
     expect(agentLabel("grok")).toBe("Grok Build CLI");
     expect(agentLabel("zcode")).toBe("ZCode");
     expect(agentLabel("omp")).toBe("Oh My Pi");
+    expect(agentLabel("capy")).toBe("Capy");
     expect(agentLabel("cursor")).toBe("cursor");
   });
 
