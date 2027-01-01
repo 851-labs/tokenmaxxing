@@ -232,7 +232,7 @@ function ProfilePage() {
         </div>
       </header>
 
-      {daily.days.length === 0 ? (
+      {profile.stats.activeDays === 0 && daily.days.length === 0 ? (
         <div className="px-4">
           <Card className="p-6 text-sm text-muted-foreground">
             No usage yet — run <Code>tokenmaxxing sync</Code> to fill this page.

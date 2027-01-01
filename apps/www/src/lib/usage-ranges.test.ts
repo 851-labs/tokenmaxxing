@@ -13,7 +13,14 @@ describe("usageRangeWindow", () => {
     expect(usageRangeWindow(loaded, "2m").firstDate).toBe("2026-09-05");
   });
 
-  it("covers everything loaded for year to date, and clamps longer ranges to it", () => {
+  it("keeps trailing days across New Year and resets only year to date", () => {
+    const january = { firstDate: "2026-07-04", lastDate: "2027-01-01" };
+    expect(usageRangeWindow(january, "6m")).toEqual(january);
+    expect(usageRangeWindow(january, "2m").firstDate).toBe("2026-11-03");
+    expect(usageRangeWindow(january, "ytd").firstDate).toBe("2027-01-01");
+  });
+
+  it("clamps ranges to the loaded days", () => {
     expect(usageRangeWindow(loaded, "ytd")).toEqual(loaded);
     expect(usageRangeWindow({ firstDate: "2026-01-01", lastDate: "2026-01-10" }, "3m")).toEqual({
       firstDate: "2026-01-01",

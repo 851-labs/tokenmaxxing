@@ -25,7 +25,7 @@ type DailyRow = DailyResponse["days"][number];
 type DailyRange = DailyResponse["range"];
 
 interface ProfileCharts {
-  /** The calendar year containing the range's last day, opened on that day. */
+  /** The current calendar year plus any loaded days from the previous year. */
   heatmap: { first: string; focus: string; last: string };
   monthlySpend: MonthPoint[];
   monthlyTokens: MonthPoint[];
@@ -182,9 +182,10 @@ function deriveProfileCharts(rows: readonly DailyRow[], range: DailyRange): Prof
     }));
   }
 
+  const yearStart = calendarYearStart(range.lastDate);
   return {
     heatmap: {
-      first: calendarYearStart(range.lastDate),
+      first: range.firstDate < yearStart ? range.firstDate : yearStart,
       focus: range.lastDate,
       last: calendarYearEnd(range.lastDate),
     },

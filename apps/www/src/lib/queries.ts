@@ -1,8 +1,10 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
-import type {
-  LeaderboardMetric,
-  LeaderboardWindow,
-  UsageRangeId,
+import {
+  usageHistoryStart,
+  utcDayKey,
+  type LeaderboardMetric,
+  type LeaderboardWindow,
+  type UsageRangeId,
 } from "@tokenmaxxing/api-contract";
 
 import { fetchViewer, runApi } from "./api";
@@ -147,15 +149,19 @@ function cliLoginRequestQueryOptions(code: string) {
 
 function profileDailyQueryOptions(login: string, year?: number) {
   const key = queryKeys.profileDaily(login);
-  const range =
-    year === undefined ? {} : { includeRank: true, since: `${year}-01-01`, until: `${year}-12-31` };
   return queryOptions({
     queryKey: year === undefined ? key : ([...key, year] as const),
-    queryFn: () =>
-      // Grouped by agent and model: the page filters by agent in the browser.
-      runApi((client) =>
+    queryFn: () => {
+      // The API defaults to YTD. Profiles also need trailing ranges, while Recap
+      // always requests a specific calendar year and its rank.
+      const range =
+        year === undefined
+          ? { since: usageHistoryStart(utcDayKey(new Date())) }
+          : { includeRank: true, since: `${year}-01-01`, until: `${year}-12-31` };
+      return runApi((client) =>
         client.profiles.daily({ params: { login }, query: { groupBy: "sourceModel", ...range } }),
-      ),
+      );
+    },
     staleTime: 30_000,
   });
 }
