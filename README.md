@@ -79,6 +79,7 @@ Sync is idempotent and profiles aggregate across devices, so you can run
 - Droid
 - Codebuff
 - OpenClaw
+- Capy
 
 Agents stored outside their default location are found through the same
 environment variables ccusage reads (for example `CODEX_HOME`, `GROK_HOME`, or
@@ -90,6 +91,13 @@ Oh My Pi is read with ccusage's Pi parser, pointed at OMP's own sessions:
 following `PI_CONFIG_DIR` and an existing `$XDG_DATA_HOME/omp` like OMP does.
 Pi and Oh My Pi never count each other's sessions: OMP ignores `PI_AGENT_DIR`,
 and Pi skips any `PI_AGENT_DIR` entry that points at OMP's sessions.
+
+Capy usage is not stored in local logs, so the CLI reads it from Capy's usage
+API. Create an API key in Capy under **Settings → API** and set `CAPY_API_KEY`
+before syncing. `CAPY_USER_ID` optionally limits a shared organization's usage
+to one member, and `CAPY_API_URL` overrides the API base URL. Capy reports usage
+in UTC day buckets. Without `CAPY_API_KEY`, the Capy source is skipped unless
+you name it explicitly with `--sources capy`.
 
 ## Usage
 
@@ -121,7 +129,9 @@ Custom agent log roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DATA_DIR`,
 `PI_CONFIG_DIR`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`) are captured from
 your shell when you run `tokenmaxxing service install` or
 `tokenmaxxing service repair`; rerun one of those after changing them, and
-`tokenmaxxing service doctor` warns when they drift. Without `HERMES_HOME`, both
+`tokenmaxxing service doctor` warns when they drift. `CAPY_API_KEY`,
+`CAPY_API_URL`, and `CAPY_USER_ID` are captured the same way for the Capy
+source. Without `HERMES_HOME`, both
 `sync` and the service read the default Hermes root plus every named profile
 under `~/.hermes/profiles/`.
 

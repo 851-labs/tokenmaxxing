@@ -612,6 +612,23 @@ describe("capturedServiceEnv agent data directories", () => {
       PATH: "/usr/bin",
     });
   });
+
+  it("carries Capy's API settings into scheduled syncs", () => {
+    expect(
+      capturedServiceEnv({
+        CAPY_API_KEY: "capy_secret",
+        CAPY_API_URL: "https://api.capy.example/api/v1",
+        CAPY_USER_ID: "user_123",
+        GROK_API_KEY: "secret",
+        PATH: "/usr/bin",
+      }),
+    ).toEqual({
+      CAPY_API_KEY: "capy_secret",
+      CAPY_API_URL: "https://api.capy.example/api/v1",
+      CAPY_USER_ID: "user_123",
+      PATH: "/usr/bin",
+    });
+  });
 });
 
 describe("serviceEnvDrift", () => {
@@ -665,6 +682,43 @@ describe("serviceEnvDrift", () => {
       { current: undefined, key: "CODEX_HOME", service: shell.CODEX_HOME },
       { current: undefined, key: "HERMES_HOME", service: "/data/hermes" },
     ]);
+  });
+
+  it("tracks Capy API settings and keeps the API key out of doctor output", () => {
+    const wrapper = renderServiceWrapper({
+      env: capturedServiceEnv({
+        CAPY_API_KEY: "capy_old",
+        CAPY_USER_ID: "user_old",
+        PATH: "/usr/bin",
+      }),
+      logPath: "/tmp/tokenmaxxing.log",
+      platform: "linux",
+      runnerPointerPath: "/tmp/service-runner-current",
+    });
+
+    expect(
+      serviceEnvDrift(wrapper, {
+        CAPY_API_KEY: "capy_new",
+        CAPY_USER_ID: "user_new",
+        PATH: "/usr/bin",
+      }),
+    ).toEqual([
+      { current: "capy_new", key: "CAPY_API_KEY", service: "capy_old" },
+      { current: "user_new", key: "CAPY_USER_ID", service: "user_old" },
+    ]);
+    expect(
+      doctorServiceEnvCheck(wrapper, {
+        CAPY_API_KEY: "capy_new",
+        CAPY_USER_ID: "user_new",
+        PATH: "/usr/bin",
+      }),
+    ).toEqual({
+      detail:
+        "CAPY_API_KEY differs between the service and this shell; CAPY_USER_ID is user_old for the service but user_new here; repair with tokenmaxxing service repair",
+      fix: "repair with tokenmaxxing service repair",
+      label: "source roots",
+      status: "warn",
+    });
   });
 
   it("nudges doctor users to repair when roots drifted", () => {
@@ -1137,7 +1191,7 @@ describe("unchanged service refresh", () => {
       });
       const plist = await fileIdentity(paths.definitionPath!);
       const script = await fileIdentity(paths.wrapperPath);
-      expect(script.mode).toBe(0o755);
+      expect(script.mode).toBe(0o700);
 
       expect(await Effect.runPromise(writeServiceFiles(paths, wrapper, metadata))).toEqual({
         definition: false,
@@ -1160,7 +1214,7 @@ describe("unchanged service refresh", () => {
         wrapper: true,
       });
       expect(await readFile(paths.wrapperPath, "utf8")).toBe(changed);
-      expect((await fileIdentity(paths.wrapperPath)).mode).toBe(0o755);
+      expect((await fileIdentity(paths.wrapperPath)).mode).toBe(0o700);
       expect(await fileIdentity(paths.definitionPath!)).toEqual(plist);
 
       await writeFile(paths.definitionPath!, "<plist/>\n");

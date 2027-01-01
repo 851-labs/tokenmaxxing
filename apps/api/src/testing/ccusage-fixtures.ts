@@ -10,6 +10,8 @@ import type { UsageSource } from "@tokenmaxxing/api-contract";
  * directories written in each agent's on-disk format. Oh My Pi is
  * `ccusage pi daily … --pi-path <OMP sessions>` from ccusage 20.0.26, over
  * OMP-format sessions (title slot, `model_usage` side calls, a named profile).
+ * Capy is the daily report the CLI builds from Capy's `/usage/series` API, in
+ * the same dialect.
  */
 
 interface CcusageFixtureBreakdown {
@@ -45,6 +47,7 @@ const CCUSAGE_FIXTURE_SOURCES = [
   "droid",
   "codebuff",
   "openclaw",
+  "capy",
 ] as const satisfies readonly UsageSource[];
 
 type CcusageFixtureSource = (typeof CCUSAGE_FIXTURE_SOURCES)[number];
@@ -55,8 +58,12 @@ function ccusageDailyFixture(source: CcusageFixtureSource): CcusageFixtureReport
   return JSON.parse(readFileSync(path, "utf8")) as CcusageFixtureReport;
 }
 
-/** The command the CLI records for a source: OMP runs the `pi` subcommand. */
+/** The command the CLI records for a source: OMP runs the `pi` subcommand, Capy reads its API. */
 function ccusageDailyCommand(source: CcusageFixtureSource): string[] {
+  if (source === "capy") {
+    return ["capy", "usage", "series", "--granularity", "day", "--group-by", "item"];
+  }
+
   const subcommand = source === "omp" ? "pi" : source;
   return ["ccusage@^20.0.22", subcommand, "daily", "--json", "--breakdown", "--mode", "calculate"];
 }

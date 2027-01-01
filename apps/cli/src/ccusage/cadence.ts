@@ -218,11 +218,14 @@ function nextSourceCadenceState(
       }
       continue;
     }
-    // Left for the next run by the sync's own limits: nothing ran, so
-    // neither the fingerprint nor the cooldown moves.
+    // Left for the next run by the sync's own limits or by missing settings
+    // (Capy without a key): nothing ran, so neither the fingerprint nor the
+    // cooldown moves, and the source catches up once it can run.
     if (
       result.status === "skipped" &&
-      (result.reason === "runner_timed_out" || result.reason === "run_deadline")
+      (result.reason === "runner_timed_out" ||
+        result.reason === "run_deadline" ||
+        result.reason === "not_configured")
     ) {
       continue;
     }

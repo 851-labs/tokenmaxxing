@@ -31,7 +31,7 @@ tokenmaxxing bootstrap
 
 ## Supported agents
 
-Usage is parsed locally via [ccusage](${CCUSAGE_URL}). Only daily aggregates (date, model name, agent source, token counts, and API-equivalent cost) are uploaded — prompts, file paths, project names, and session content are never uploaded.
+Local agent usage is parsed via [ccusage](${CCUSAGE_URL}); Capy usage is read from Capy's API with \`CAPY_API_KEY\`. Only daily aggregates (date, model name, agent source, token counts, and API-equivalent cost) are uploaded — prompts, file paths, project names, and session content are never uploaded.
 
 ${SUPPORTED_AGENTS.map((agent) => `- ${agent.label}`).join("\n")}
 

@@ -503,6 +503,83 @@ describe("sync source outcomes", () => {
     ]);
   });
 
+  it("syncs Capy from its API without a ccusage session report", async () => {
+    const { layer } = makeTestLayer({
+      initialConfig: {
+        apiUrl: "https://api.tokenmaxxing.example",
+        wwwUrl: "https://tokenmaxxing.example",
+      },
+      interactive: false,
+    });
+    const result = await Effect.runPromise(
+      syncProgram(
+        { dryRun: true, json: true, sources: "capy" },
+        {
+          env: { CAPY_API_KEY: "capy_test" },
+          runCapyReport: () =>
+            Effect.succeed({
+              daily: [
+                {
+                  date: "2026-07-22",
+                  modelBreakdowns: [
+                    {
+                      cacheCreationTokens: 100,
+                      cacheReadTokens: 300,
+                      cost: 1.25,
+                      inputTokens: 600,
+                      modelName: "anthropic/claude-opus-5-5",
+                      outputTokens: 200,
+                    },
+                  ],
+                  totalCost: 1.25,
+                  totalTokens: 1200,
+                },
+              ],
+            }),
+        },
+      ).pipe(Effect.provide(layer)),
+    );
+
+    expect(result.status).toBe("ok");
+    expect(result.rows).toBe(1);
+    expect(result.sources.capy).toEqual({
+      days: 1,
+      models: 1,
+      rows: 1,
+      sessions: null,
+      spendUsd: 1.25,
+    });
+  });
+
+  it("reports a missing Capy key when Capy is requested explicitly", async () => {
+    const { layer } = makeTestLayer({
+      initialConfig: {
+        apiUrl: "https://api.tokenmaxxing.example",
+        wwwUrl: "https://tokenmaxxing.example",
+      },
+      interactive: false,
+    });
+    const result = await Effect.runPromise(
+      syncProgram({ dryRun: true, json: true, sources: "capy" }, { env: {} }).pipe(
+        Effect.provide(layer),
+      ),
+    );
+
+    expect(result.status).toBe("error");
+    expect(result.sourceResults).toEqual([
+      {
+        issue: {
+          code: "capy_api_key_missing",
+          message: "CAPY_API_KEY is not set",
+          report: "daily",
+        },
+        source: "capy",
+        status: "failed",
+        summary: null,
+      },
+    ]);
+  });
+
   describe("source limits", () => {
     const { layer } = makeTestLayer({
       initialConfig: {
@@ -650,6 +727,14 @@ describe("sync source outcomes", () => {
           summary: null,
         }),
       ).toBe("codex skipped (run time limit reached)");
+      expect(
+        renderSyncSourceResult({
+          reason: "not_configured",
+          source: "capy",
+          status: "skipped",
+          summary: null,
+        }),
+      ).toBe("capy skipped (not configured)");
     });
   });
 
@@ -1337,6 +1422,41 @@ describe("SyncSourcesFailedError", () => {
         "claude, gemini: ccusage command timed out",
         "codex: ccusage command failed",
         "hint: check that ccusage runs for these agents, then run tokenmaxxing sync again",
+      ].join("\n"),
+    );
+  });
+
+  it("explains Capy failures and mixes them with ccusage failures", () => {
+    expect(
+      new SyncSourcesFailedError({
+        failures: [
+          {
+            issue: issue("capy_api_key_missing", "CAPY_API_KEY is not set"),
+            source: "capy",
+          },
+        ],
+      }).message,
+    ).toBe(
+      [
+        "error: no usage synced; capy failed for capy",
+        "capy: CAPY_API_KEY is not set",
+        "hint: create a Capy API key under Settings → API, set CAPY_API_KEY, then run tokenmaxxing sync again",
+      ].join("\n"),
+    );
+
+    expect(
+      new SyncSourcesFailedError({
+        failures: [
+          { issue: issue("command_failed", "ccusage command failed"), source: "claude" },
+          { issue: issue("capy_unauthorized", "Capy rejected the API key"), source: "capy" },
+        ],
+      }).message,
+    ).toBe(
+      [
+        "error: no usage synced; ccusage failed for claude and capy failed for capy",
+        "claude: ccusage command failed",
+        "capy: Capy rejected the API key",
+        "hint: check that ccusage runs for this agent, then run tokenmaxxing sync again",
       ].join("\n"),
     );
   });

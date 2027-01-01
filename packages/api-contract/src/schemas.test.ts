@@ -469,7 +469,7 @@ describe("usage input validation", () => {
     ).rejects.toThrow();
   });
 
-  it("accepts every ccusage-backed source the CLI can send", async () => {
+  it("accepts every source the CLI can send", async () => {
     for (const source of [
       "omp",
       "grok",
@@ -483,6 +483,7 @@ describe("usage input validation", () => {
       "droid",
       "codebuff",
       "openclaw",
+      "capy",
     ]) {
       await expect(decodes(UsageDayInput, { ...validDay, source })).resolves.toMatchObject({
         source,

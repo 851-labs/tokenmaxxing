@@ -45,6 +45,7 @@ describe("resolveSources", () => {
       "droid",
       "codebuff",
       "openclaw",
+      "capy",
     ]);
     for (const { source, subcommand } of resolveSources(DEFAULT_SOURCE_NAMES).sources) {
       expect(subcommand).toBe(source === "omp" ? "pi" : source);

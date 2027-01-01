@@ -13,6 +13,13 @@ import {
 
 import packageJson from "../../package.json";
 import { booleanFlag } from "../flags";
+import {
+  CapyRunError,
+  type CapyRunErrorCode,
+  capyApiKey,
+  capyUsageCommand,
+  runCapyDailyReport,
+} from "../capy/usage";
 import { aggregateDays, summarize, type SourceSummary } from "../ccusage/aggregate";
 import {
   type CcusageReportKind,
@@ -141,8 +148,8 @@ interface SyncSourcesFailure {
   readonly platform?: NodeJS.Platform | undefined;
   /**
    * Failed sources with no logs on this machine (`sourcesWithoutLogs`). A
-   * broken ccusage fails every agent, so the message counts these instead of
-   * naming all 18 next to the few that have usage.
+   * broken ccusage fails every local agent, so the message counts these instead
+   * of naming all 18 next to the few that have usage.
    */
   readonly withoutLogs?: readonly UsageSource[] | undefined;
 }
@@ -180,11 +187,23 @@ function describeSyncSourcesFailure({
     };
   }
 
+  const capyFailures = failures.filter((failure) => isCapyIssueCode(failure.issue.code));
+  const ccusageFailures = failures.filter((failure) => !isCapyIssueCode(failure.issue.code));
+  const capySources = capyFailures.map((failure) => failure.source);
+  const ccusageSources = ccusageFailures.map((failure) => failure.source);
+  const capyHint = capyFailures.some((failure) => failure.issue.code === "capy_api_key_missing")
+    ? "create a Capy API key under Settings → API, set CAPY_API_KEY, then run tokenmaxxing sync again"
+    : "check CAPY_API_KEY and your network, then run tokenmaxxing sync again";
+  const ccusageHint = `check that ccusage runs for ${ccusageSources.length > 1 ? "these agents" : "this agent"}, then run tokenmaxxing sync again`;
+
   // The runner reports command_not_found only once the `npx` fallback is
   // missing too.
   const missing = `neither bun nor ${platform === "win32" ? "npx.cmd" : "npx"} is on PATH`;
   // Neither `bun x` nor the `npx` fallback exists: nothing else can help.
-  if (failures.every((failure) => failure.issue.code === "command_not_found")) {
+  if (
+    capyFailures.length === 0 &&
+    failures.every((failure) => failure.issue.code === "command_not_found")
+  ) {
     return {
       hint: "install Bun (https://bun.sh) or Node.js (https://nodejs.org), then run tokenmaxxing sync again",
       lines: [`no usage synced; could not run ccusage for ${named(sources)}: ${missing}`],
@@ -194,24 +213,45 @@ function describeSyncSourcesFailure({
   // One line per distinct reason, naming the sources it hit.
   const reasons = new Map<string, UsageSource[]>();
   for (const { issue, source } of failures) {
-    const reason =
-      issue.code === "command_not_found"
+    const reason = isCapyIssueCode(issue.code)
+      ? issue.detail === undefined
+        ? issue.message
+        : `${issue.message}: ${issue.detail}`
+      : issue.code === "command_not_found"
         ? `${issue.message} (${missing})`
         : issue.detail === undefined
           ? issue.message
           : `${issue.message}: ${ccusageStderrReason(issue.detail) ?? issue.detail}`;
     reasons.set(reason, [...(reasons.get(reason) ?? []), source]);
   }
+  const summary =
+    capyFailures.length === 0
+      ? `no usage synced; ccusage failed for ${named(sources)}`
+      : ccusageFailures.length === 0
+        ? `no usage synced; capy failed for ${named(sources)}`
+        : `no usage synced; ccusage failed for ${named(ccusageSources)} and capy failed for ${named(capySources)}`;
+  const hint =
+    capyFailures.length === 0
+      ? ccusageHint
+      : ccusageFailures.length === 0
+        ? capyHint
+        : capyFailures.some((failure) => failure.issue.code === "capy_api_key_missing")
+          ? capyHint
+          : ccusageHint;
   return {
-    hint: `check that ccusage runs for ${sources.length > 1 ? "these agents" : "this agent"}, then run tokenmaxxing sync again`,
+    hint,
     lines: [
-      `no usage synced; ccusage failed for ${named(sources)}`,
+      summary,
       ...[...reasons].map(([reason, failed]) => `${named(failed)}: ${reason}`),
       ...(deferred > 0
         ? [`skipped ${deferred} more source${deferred === 1 ? "" : "s"} until the next run`]
         : []),
     ],
   };
+}
+
+function isCapyIssueCode(code: SyncSourceIssueCode): code is CapyRunErrorCode {
+  return code.startsWith("capy_");
 }
 
 const usd0 = new Intl.NumberFormat("en-US", {
@@ -281,7 +321,7 @@ interface SyncProgramOptions extends SyncOptions {
 /**
  * Bounds on how long a (scheduled) sync spends in ccusage. A hanging ccusage
  * (npx stuck on the network, say) hangs for every source, so waiting out each
- * source's own timeout kept a full run of 18 sources going for 54 minutes.
+ * source's own timeout kept a full run of 19 sources going for 54 minutes.
  * Sources these bounds skip are left to the next run.
  */
 interface SyncSourceLimits {
@@ -292,7 +332,9 @@ interface SyncSourceLimits {
 }
 
 interface SyncProgramRuntime {
+  env?: Record<string, string | undefined> | undefined;
   now?: (() => number) | undefined;
+  runCapyReport?: typeof runCapyDailyReport | undefined;
   runDailyReport?: typeof runCcusageDailyReport | undefined;
   runSessionReport?: typeof runCcusageSessionReport | undefined;
 }
@@ -319,11 +361,14 @@ interface SyncAuth {
 
 type SyncSourceSummary = SourceSummary & { sessions: number | null };
 
+type SyncSourceIssueCode = CcusageRunErrorCode | CapyRunErrorCode;
+
 interface SyncSourceIssue {
-  code: CcusageRunErrorCode;
+  code: SyncSourceIssueCode;
   /**
    * The end of ccusage's stderr (`stderrTail`); without any, how the runner ended (`ccusageRunDiagnostic`:
-   * `bun.cmd could not be started (EINVAL)`, `npx.cmd exited with code 1`).
+   * `bun.cmd could not be started (EINVAL)`, `npx.cmd exited with code 1`). For Capy, a
+   * short HTTP or validation reason.
    */
   detail?: string | undefined;
   message: string;
@@ -337,9 +382,16 @@ interface SyncSourceFailure {
 
 /**
  * `unchanged` and `cooldown` only come from scheduled cadence plans;
- * `runner_timed_out` and `run_deadline` from `SyncSourceLimits`.
+ * `runner_timed_out` and `run_deadline` from `SyncSourceLimits`; `not_configured`
+ * when a source needs settings the shell does not have (Capy without a key).
  */
-type SyncSkipReason = "cooldown" | "no_data" | "run_deadline" | "runner_timed_out" | "unchanged";
+type SyncSkipReason =
+  | "cooldown"
+  | "no_data"
+  | "not_configured"
+  | "run_deadline"
+  | "runner_timed_out"
+  | "unchanged";
 
 type SyncSourceResult =
   | { source: UsageSource; status: "failed"; summary: null; issue: SyncSourceIssue }
@@ -459,8 +511,10 @@ function syncEffect(options: SyncOptions) {
 
 function syncProgram(options: SyncProgramOptions, runtime: SyncProgramRuntime = {}) {
   return Effect.gen(function* () {
+    const runCapyReport = runtime.runCapyReport ?? runCapyDailyReport;
     const runDailyReport = runtime.runDailyReport ?? runCcusageDailyReport;
     const runSessionReport = runtime.runSessionReport ?? runCcusageSessionReport;
+    const env = runtime.env ?? process.env;
     const now = runtime.now ?? Date.now;
     if (options.since !== undefined && !isDateKey(options.since)) {
       return yield* Effect.fail(new InvalidSinceError({ value: options.since }));
@@ -522,16 +576,45 @@ function syncProgram(options: SyncProgramOptions, runtime: SyncProgramRuntime = 
         continue;
       }
 
+      // Capy is only read when a key is configured. Without one it stays out
+      // of the default source list's failures, but naming it explicitly asks
+      // for Capy and reports the missing key.
+      if (
+        source.source === "capy" &&
+        capyApiKey(env) === undefined &&
+        options.sources === undefined
+      ) {
+        const result = {
+          reason: "not_configured" as const,
+          source: source.source,
+          status: "skipped" as const,
+          summary: null,
+        };
+        sourceSummaries[source.source] = null;
+        sourceResults.push(result);
+        continue;
+      }
+
       const spinner = yield* humanSpinner(`Syncing ${source.source}`, options);
       const sourceTimings: SyncSourceTimings = {};
       timings[source.source] = sourceTimings;
       const dailyStartedAt = Date.now();
-      const dailyResult = yield* runDailyReport(source, { since: plan.since }).pipe(
-        Effect.match({
-          onFailure: (error) => ({ error, _tag: "failure" as const }),
-          onSuccess: (report) => ({ report, _tag: "success" as const }),
-        }),
-      );
+      const matchDaily = <A, E>(effect: Effect.Effect<A, E>) =>
+        effect.pipe(
+          Effect.match({
+            onFailure: (error) => ({ error, _tag: "failure" as const }),
+            onSuccess: (report) => ({ report, _tag: "success" as const }),
+          }),
+        );
+      const dailyResult = yield* source.source === "capy"
+        ? matchDaily(
+            runCapyReport({
+              env,
+              now: () => new Date(now()),
+              since: plan.since,
+            }),
+          )
+        : matchDaily(runDailyReport(source, { since: plan.since }));
       sourceTimings.dailyMs = Date.now() - dailyStartedAt;
 
       if (dailyResult._tag === "failure") {
@@ -566,29 +649,36 @@ function syncProgram(options: SyncProgramOptions, runtime: SyncProgramRuntime = 
 
       const sourceRows = aggregateDays(source.source, dailyReport.daily);
       rawReports.push({
-        command: dailyCcusageCommand(source, { since: plan.since }),
+        command:
+          source.source === "capy"
+            ? capyUsageCommand({ since: plan.since })
+            : dailyCcusageCommand(source, { since: plan.since }),
         payload: dailyReport,
         reportKind: "daily",
         source: source.source,
       });
 
       const sessionResult =
-        plan.sessions === "reuse"
-          ? { count: plan.knownSessions, _tag: "reused" as const }
-          : yield* runTimedSessionReport(
-              runSessionReport,
-              source,
-              plan.sessions === "full" ? undefined : plan.since,
-              sourceTimings,
-            );
+        source.source === "capy"
+          ? { _tag: "none" as const }
+          : plan.sessions === "reuse"
+            ? { count: plan.knownSessions, _tag: "reused" as const }
+            : yield* runTimedSessionReport(
+                runSessionReport,
+                source,
+                plan.sessions === "full" ? undefined : plan.since,
+                sourceTimings,
+              );
       timedOut ||=
         sessionResult._tag === "failure" && sessionResult.error.code === "command_timed_out";
       const sessionCount =
-        sessionResult._tag === "reused"
-          ? sessionResult.count
-          : sessionResult._tag === "success"
-            ? sessionResult.report.sessions.length
-            : null;
+        sessionResult._tag === "none"
+          ? null
+          : sessionResult._tag === "reused"
+            ? sessionResult.count
+            : sessionResult._tag === "success"
+              ? sessionResult.report.sessions.length
+              : null;
       // Only a full-history count may replace the server's lifetime count.
       if (plan.sessions === "full" && sessionCount !== null) {
         sourceStats.push({ sessionCount, source: source.source });
@@ -783,7 +873,16 @@ function syncJsonPayload(result: SyncResult) {
   };
 }
 
-function syncSourceIssue(error: CcusageRunError): SyncSourceIssue {
+function syncSourceIssue(error: CcusageRunError | CapyRunError): SyncSourceIssue {
+  if (error instanceof CapyRunError) {
+    return {
+      code: error.code,
+      ...(error.detail === undefined ? {} : { detail: error.detail }),
+      message: error.message,
+      report: "daily",
+    };
+  }
+
   const message =
     error.code === "command_not_found"
       ? "ccusage command not found"
@@ -881,6 +980,8 @@ function syncSkipReasonLabel(reason: SyncSkipReason): string {
       return "cooling down";
     case "no_data":
       return "no data";
+    case "not_configured":
+      return "not configured";
     case "run_deadline":
       return "run time limit reached";
     case "runner_timed_out":

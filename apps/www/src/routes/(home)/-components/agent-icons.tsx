@@ -181,10 +181,28 @@ function OpenClawIcon() {
   );
 }
 
+function CapyIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-5"
+      fill="currentColor"
+      fillRule="evenodd"
+      viewBox="0 0 24 24"
+    >
+      <path
+        clipRule="evenodd"
+        d="M5.5 8.2C5.5 6.05 7.25 4.3 9.4 4.3h4.2c1.38 0 2.7.55 3.67 1.53l1.05 1.05c.62.62.97 1.45.97 2.32v.55h.71c1.24 0 2.25 1.01 2.25 2.25v1.3c0 1.24-1.01 2.25-2.25 2.25h-.82c-.1 1.02-.55 1.98-1.27 2.7l-.9.9A4.6 4.6 0 0 1 14.1 20H9.4a3.9 3.9 0 0 1-3.9-3.9V8.2ZM9.2 9.3a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm5.3 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm5.8 2.5a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2Z"
+      />
+    </svg>
+  );
+}
+
 /** Agents without a mark here are listed in copy but left out of the icon row. */
 const AGENT_ICONS: Partial<Record<SupportedAgentSource, () => ReactNode>> = {
   amp: AmpIcon,
   antigravity: AntigravityIcon,
+  capy: CapyIcon,
   claude: ClaudeCodeIcon,
   codex: OpenAICodexIcon,
   gemini: GeminiIcon,

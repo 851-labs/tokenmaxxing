@@ -391,9 +391,14 @@ describe("fingerprintSource for the newer ccusage sources", () => {
     expect((await digest("openclaw"))?.digest).not.toBe(before?.digest);
   });
 
-  it("fingerprints every supported source when no ccusage config redirects it", async () => {
+  it("fingerprints every local source and leaves the remote Capy source unfingerprinted", async () => {
     for (const source of USAGE_SOURCES) {
-      expect(await digest(source)).not.toBeNull();
+      const fingerprint = await digest(source);
+      if (source === "capy") {
+        expect(fingerprint).toBeNull();
+      } else {
+        expect(fingerprint).not.toBeNull();
+      }
     }
   });
 });

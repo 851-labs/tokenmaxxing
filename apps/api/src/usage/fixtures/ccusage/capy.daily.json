@@ -1,0 +1,50 @@
+{
+  "daily": [
+    {
+      "date": "2026-09-10",
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 301877,
+          "cacheReadTokens": 8811020,
+          "cost": 41.22,
+          "inputTokens": 7558,
+          "modelName": "anthropic/claude-opus-5-5",
+          "outputTokens": 84210
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 120000,
+          "cost": 0.42,
+          "inputTokens": 5000,
+          "modelName": "openai/gpt-6.3-astra",
+          "outputTokens": 2500
+        }
+      ],
+      "totalCost": 41.64,
+      "totalTokens": 9332165
+    },
+    {
+      "date": "2026-09-11",
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 1000,
+          "cacheReadTokens": 40000,
+          "cost": 0.15,
+          "inputTokens": 3000,
+          "modelName": "anthropic/claude-sonnet-5-5",
+          "outputTokens": 1200
+        }
+      ],
+      "totalCost": 0.15,
+      "totalTokens": 45200
+    }
+  ],
+  "totals": {
+    "cacheCreationTokens": 302877,
+    "cacheReadTokens": 8971020,
+    "inputTokens": 15558,
+    "outputTokens": 87910,
+    "totalCost": 41.79,
+    "totalTokens": 9377365
+  }
+}

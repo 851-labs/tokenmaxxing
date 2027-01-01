@@ -4,8 +4,9 @@ CLI for [tokenmaxxing](https://tokenmaxxing.sh) — the social leaderboard
 for LLM token usage. Parses your local agent usage (Claude Code, Codex,
 OpenCode, Gemini CLI, Copilot CLI, Hermes, Pi, Oh My Pi, Grok Build CLI,
 Antigravity, ZCode, Amp, Qwen Code, Kimi CLI, Kilo Code, Goose, Droid,
-Codebuff, OpenClaw) via [ccusage](https://github.com/ryoppippi/ccusage) and
-pushes daily aggregates to your public profile.
+Codebuff, OpenClaw) via [ccusage](https://github.com/ryoppippi/ccusage), reads
+Capy usage from Capy's API with `CAPY_API_KEY`, and pushes daily aggregates to
+your public profile.
 
 ## Usage
 
@@ -43,7 +44,10 @@ the other agents' data-directory variables such as `OPENCODE_DATA_DIR`,
 `GEMINI_DATA_DIR`, `COPILOT_HOME`, `PI_AGENT_DIR`, `GROK_HOME` or
 `AMP_DATA_DIR`, and `XDG_DATA_HOME`/`XDG_CONFIG_HOME`) are captured at
 `tokenmaxxing service install` or `tokenmaxxing service repair`; rerun one of
-those after changing them. Without `HERMES_HOME`, Hermes usage includes every
+those after changing them. `CAPY_API_KEY` (create a key in Capy under
+**Settings → API**), `CAPY_API_URL`, and `CAPY_USER_ID` are captured the same
+way for the Capy source; without `CAPY_API_KEY`, Capy is skipped unless you
+pass `--sources capy`. Without `HERMES_HOME`, Hermes usage includes every
 named profile under `~/.hermes/profiles/`.
 Use `tokenmaxxing service status` for the last run and `tokenmaxxing service
 doctor` to inspect scheduler files, auth, auto-update, locks, and recent logs.

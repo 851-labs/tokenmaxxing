@@ -28,6 +28,7 @@ const SUPPORTED_AGENTS = [
   { label: "Droid", source: "droid" },
   { label: "Codebuff", source: "codebuff" },
   { label: "OpenClaw", source: "openclaw" },
+  { label: "Capy", source: "capy" },
 ] as const satisfies readonly SupportedAgent[];
 
 type SupportedAgentSource = (typeof SUPPORTED_AGENTS)[number]["source"];
@@ -43,10 +44,16 @@ function agentLabel(source: string): string {
 
 /**
  * "A, B, and C" for prose (FAQ, privacy policy). With `limit`, names only the
- * first agents and counts the rest ("A, B, and 3 more agents").
+ * first agents and counts the rest ("A, B, and 3 more agents"). `exclude`
+ * leaves out sources whose usage does not come from local logs (Capy).
  */
-function supportedAgentSentenceList(options: { limit?: number } = {}): string {
-  const labels = SUPPORTED_AGENTS.map((agent) => agent.label);
+function supportedAgentSentenceList(
+  options: { exclude?: readonly SupportedAgentSource[]; limit?: number } = {},
+): string {
+  const excluded = new Set(options.exclude ?? []);
+  const labels = SUPPORTED_AGENTS.filter((agent) => !excluded.has(agent.source)).map(
+    (agent) => agent.label,
+  );
   const limit = options.limit ?? labels.length;
   if (limit < labels.length) {
     const rest = labels.length - limit;
