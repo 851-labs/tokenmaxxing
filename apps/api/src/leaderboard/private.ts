@@ -4,6 +4,7 @@ import {
   type BoardAction,
   type BoardInvite,
   type BoardStandings,
+  usageHistoryStart,
   usageRangeWindow,
   type UsageRangeId,
   type LeaderboardMetric,
@@ -19,7 +20,7 @@ import { and, asc, desc, eq, exists, gte, inArray, isNull, ne, sql } from "drizz
 import { Context, Effect, Layer } from "effect";
 
 import { Drizzle } from "../database";
-import { latestUsageDateKey, utcDayKey, yearStartDayKey } from "../date-keys";
+import { latestUsageDateKey, utcDayKey } from "../date-keys";
 import { publicUserColumns } from "../public-user";
 import { usageAggregates, usageMetric } from "../usage/aggregates";
 import { visibleUsageFilter } from "../usage/visible";
@@ -91,9 +92,10 @@ const BoardServiceLive = Layer.effect(
 
       standings: Effect.fn("BoardService.standings")(function* (viewer, id, window, metric) {
         const now = new Date();
-        const firstDate = yearStartDayKey(now);
+        const today = utcDayKey(now);
+        const firstDate = usageHistoryStart(today);
         const until = latestUsageDateKey(now);
-        const normal = usageRangeWindow({ firstDate, lastDate: utcDayKey(now) }, window);
+        const normal = usageRangeWindow({ firstDate, lastDate: today }, window);
         const ahead = usageRangeWindow({ firstDate, lastDate: until }, window);
         const rows = yield* database
           .use((db) => {

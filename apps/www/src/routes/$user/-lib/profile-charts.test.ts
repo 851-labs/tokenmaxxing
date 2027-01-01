@@ -182,6 +182,7 @@ describe("deriveProfileCharts", () => {
 
     const derived = deriveProfileCharts(rows, range);
 
+    expect(derived.heatmap.first).toBe("2025-12-01");
     expect(derived.monthlyTokens.map((month) => [month.month, month.value])).toEqual([
       ["2025-12", 700],
       ["2026-01", 0],

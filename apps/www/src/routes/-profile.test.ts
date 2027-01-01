@@ -228,7 +228,10 @@ describe("profile loader", () => {
     });
   });
 
-  it("reads the daily rows once, grouped by agent and model", async () => {
+  it.each([
+    ["2026-12-31", "2026-01-01"],
+    ["2027-01-01", "2026-07-04"],
+  ])("loads every filter in one daily request on %s", async (today, since) => {
     const requested: string[] = [];
     respond = (path, search) => {
       if (path.endsWith("/daily")) {
@@ -238,10 +241,15 @@ describe("profile loader", () => {
       return json(profileBody);
     };
 
-    await loadProfile(new QueryClient(), "martinxjonsson", { agent: "opencode", range: "6m" });
+    vi.setSystemTime(new Date(`${today}T00:22:00Z`));
+    try {
+      await loadProfile(new QueryClient(), "martinxjonsson", { agent: "opencode", range: "2w" });
+    } finally {
+      vi.useRealTimers();
+    }
 
-    // The filters never reach the API: they are applied in the browser.
-    expect(requested).toEqual(["?groupBy=sourceModel"]);
+    // Even the shortest filter needs the full history for switching in the browser.
+    expect(requested).toEqual([`?groupBy=sourceModel&since=${since}`]);
   });
 
   it("redirects an old login (a renamed user) to the current profile URL", async () => {
